@@ -37,6 +37,13 @@ object MapLibreHelper {
     private val nodeAnnotations = mutableListOf<Marker>()
     private val zoneLabelAnnotations = mutableListOf<Marker>()
 
+    // Add these fields near the top of object MapLibreHelper:
+    private var lastMapRef: MapLibreMap? = null
+    private val activeMarkers = mutableMapOf<String, Marker>()
+    private val markerIconCache = mutableMapOf<String, org.maplibre.android.annotations.Icon>()
+
+    private val zoneBadgeCache = mutableMapOf<String, org.maplibre.android.annotations.Icon>()
+
     // ── 1. GEODETIC & DISTANCE UTILITIES ──
 
     fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -185,8 +192,11 @@ object MapLibreHelper {
 
         zones.forEach { zone ->
             val count = zoneCounts[zone.id] ?: 0
-            val badgeBitmap = createZoneBadgeBitmap(count, zone.color.hex)
-            val icon = IconFactory.getInstance(context).fromBitmap(badgeBitmap)
+            val cacheKey = "${count}_${zone.color.hex}"
+            val icon = zoneBadgeCache.getOrPut(cacheKey) {
+                val badgeBitmap = createZoneBadgeBitmap(count, zone.color.hex)
+                IconFactory.getInstance(context).fromBitmap(badgeBitmap)
+            }
 
             val marker = map.addMarker(
                 MarkerOptions()
@@ -240,6 +250,10 @@ object MapLibreHelper {
 
     // ── 4. HIGH-CONTRAST NODE MARKERS WITH PERMANENT LONG NAME & STALE DIMMING ──
 
+    // ── 4. HIGH-CONTRAST NODE MARKERS (CACHED & IN-PLACE UPDATES) ──
+
+    private val markerVisualStates = mutableMapOf<String, String>()
+
     fun updateNodeMarkers(
         map: MapLibreMap,
         nodes: List<NodeMarkerData>,
@@ -247,37 +261,72 @@ object MapLibreHelper {
         myNodeId: String = "",
         getUnitType: (String) -> UnitType = { UnitType.SOLDIER }
     ) {
-        nodeAnnotations.forEach { map.removeMarker(it) }
-        nodeAnnotations.clear()
+        // Reset tracking if MapView was recreated after switching screens
+        if (lastMapRef !== map) {
+            activeMarkers.clear()
+            markerVisualStates.clear()
+            lastMapRef = map
+        }
+
+        val incomingIds = nodes.map { it.id }.toSet()
+
+        // Remove only markers that are no longer in the dataset
+        val iterator = activeMarkers.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in incomingIds) {
+                map.removeMarker(entry.value)
+                markerVisualStates.remove(entry.key)
+                iterator.remove()
+            }
+        }
 
         nodes.forEach { node ->
             val unitType = getUnitType(node.id)
             val isMyNode = node.id == myNodeId
             val displayName = node.longName.ifBlank { node.shortName.ifBlank { node.id } }
+            val visualKey = "${unitType.drawableName}_${isMyNode}_${displayName}_${node.isStale}"
 
-            val bitmap = loadUnitBitmap(
-                context = context,
-                drawableName = unitType.drawableName,
-                isMyNode = isMyNode,
-                displayName = displayName,
-                isStale = node.isStale
-            )
-
-            val markerOptions = MarkerOptions()
-                .position(LatLng(node.lat, node.lon))
-                .title(displayName)
-                .snippet("Node: ${node.id}")
-
-            if (bitmap != null) {
-                val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-                markerOptions.icon(icon)
+            val icon = markerIconCache.getOrPut(visualKey) {
+                val bitmap = loadUnitBitmap(
+                    context = context,
+                    drawableName = unitType.drawableName,
+                    isMyNode = isMyNode,
+                    displayName = displayName,
+                    isStale = node.isStale
+                ) ?: return@forEach
+                IconFactory.getInstance(context).fromBitmap(bitmap)
             }
 
-            val marker = map.addMarker(markerOptions)
-            if (marker != null) nodeAnnotations.add(marker)
-        }
+            val existingMarker = activeMarkers[node.id]
+            if (existingMarker != null) {
+                // Move existing marker without destroying it
+                val newPos = LatLng(node.lat, node.lon)
+                if (existingMarker.position != newPos) {
+                    existingMarker.position = newPos
+                }
+                if (existingMarker.title != displayName) {
+                    existingMarker.title = displayName
+                }
+                // Only swap the icon texture if name, unit type, or stale state changed
+                if (markerVisualStates[node.id] != visualKey) {
+                    existingMarker.setIcon(icon)
+                    markerVisualStates[node.id] = visualKey
+                }
+            } else {
+                val markerOptions = MarkerOptions()
+                    .position(LatLng(node.lat, node.lon))
+                    .title(displayName)
+                    .snippet("Node: ${node.id}")
+                    .icon(icon)
 
-        android.util.Log.d("MarkerDebug", "Added ${nodeAnnotations.size} annotation markers")
+                val marker = map.addMarker(markerOptions)
+                if (marker != null) {
+                    activeMarkers[node.id] = marker
+                    markerVisualStates[node.id] = visualKey
+                }
+            }
+        }
     }
 
     // ── HIGH-CONTRAST TACTICAL TOKEN + TOP LONG-NAME BANNER ──

@@ -236,83 +236,76 @@ class FdroidMapViewProvider : MapViewProvider {
         // ── Update zones and dynamically count units inside them ──
         // ── Update zones and dynamically count units inside them ──
         // ── Update zones and dynamically track unit entries/exits ──
+        // 1. Draw zone circles ONLY when zones list or map style changes
+        LaunchedEffect(zones, styleLoaded, mapLibreMap) {
+            if (!styleLoaded) return@LaunchedEffect
+            val map = mapLibreMap ?: return@LaunchedEffect
+            MapLibreHelper.updateZoneLayers(map, zones)
+        }
+
+        // 2. Check zone entry/exit and update counts ONLY if zones exist
         LaunchedEffect(zones, nodes, styleLoaded) {
-            if (styleLoaded) {
-                val zoneCounts = mutableMapOf<String, Int>()
+            if (!styleLoaded || zones.isEmpty()) return@LaunchedEffect
 
+            val zoneCounts = mutableMapOf<String, Int>()
+            val TIMEOUT_SECONDS = 120
+            val currentTimeSecs = System.currentTimeMillis() / 1000
 
-                // 15 minute timeout (900 seconds)
-                val TIMEOUT_SECONDS = 120
-                val currentTimeSecs = System.currentTimeMillis() / 1000
+            val validNodes = nodes.filter { node ->
+                val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
+                val isOnline = (currentTimeSecs - lastHeardSecs) <= TIMEOUT_SECONDS
+                node.validPosition != null && isOnline
+            }
 
-                // Only count nodes that have GPS AND have pinged us recently
-                val validNodes = nodes.filter { node ->
-                    val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
-                    val isOnline = (currentTimeSecs - lastHeardSecs) <= TIMEOUT_SECONDS
+            val currentZonePresence = mutableMapOf<String, Set<String>>()
 
-                    node.validPosition != null && isOnline
-                }
-
-
-                val currentZonePresence = mutableMapOf<String, Set<String>>()
-
-                for (zone in zones) {
-                    val nodesInsideThisZone = mutableSetOf<String>()
-
-                    // 1. Find everyone currently inside the zone
-                    for (node in validNodes) {
-                        val distance = MapLibreHelper.calculateDistance(
-                            lat1 = zone.centerLat,
-                            lon1 = zone.centerLon,
-                            lat2 = node.latitude,
-                            lon2 = node.longitude
-                        )
-                        if (distance <= zone.radiusMeters) {
-                            val nodeName = node.user?.short_name ?: node.num.toString()
-                            nodesInsideThisZone.add(nodeName)
-                        }
-                    }
-
-                    currentZonePresence[zone.id] = nodesInsideThisZone
-                    zoneCounts[zone.id] = nodesInsideThisZone.size
-
-                    // 2. Compare with previous state to detect Entries and Exits
-                    // We only block notifications if it's the very first time the map loads.
-                    // If it's NOT the first load, we alert for any new zone captures!
-                    if (!isFirstZoneCheck) {
-                        // If it's a new zone, previousNodes is empty, so EVERYONE triggers an 'entered' alert.
-                        val previousNodes = previousZonePresence[zone.id] ?: emptySet()
-                        val entered = nodesInsideThisZone - previousNodes
-                        val exited = previousNodes - nodesInsideThisZone
-
-                        entered.forEach { nodeName ->
-                            android.widget.Toast.makeText(
-                                context,
-                                "⚠️ $nodeName ENTERED Zone",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }
-
-                        exited.forEach { nodeName ->
-                            android.widget.Toast.makeText(
-                                context,
-                                "ℹ️ $nodeName EXITED Zone",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }
+            for (zone in zones) {
+                val nodesInsideThisZone = mutableSetOf<String>()
+                for (node in validNodes) {
+                    val distance = MapLibreHelper.calculateDistance(
+                        lat1 = zone.centerLat,
+                        lon1 = zone.centerLon,
+                        lat2 = node.latitude,
+                        lon2 = node.longitude
+                    )
+                    if (distance <= zone.radiusMeters) {
+                        val nodeName = node.user?.short_name ?: node.num.toString()
+                        nodesInsideThisZone.add(nodeName)
                     }
                 }
 
-                // 3. Update the memory and toggle the first-run flag
-                isFirstZoneCheck = false
-                previousZonePresence.clear()
-                previousZonePresence.putAll(currentZonePresence)
+                currentZonePresence[zone.id] = nodesInsideThisZone
+                zoneCounts[zone.id] = nodesInsideThisZone.size
 
-                // 4. Draw the zones and the text boxes
-                mapLibreMap?.let { map ->
-                    MapLibreHelper.updateZoneLayers(map, zones)
-                    MapLibreHelper.updateZoneCountLabels(map, zones, zoneCounts, context)
+                if (!isFirstZoneCheck) {
+                    val previousNodes = previousZonePresence[zone.id] ?: emptySet()
+                    val entered = nodesInsideThisZone - previousNodes
+                    val exited = previousNodes - nodesInsideThisZone
+
+                    entered.forEach { nodeName ->
+                        android.widget.Toast.makeText(
+                            context,
+                            "⚠️ $nodeName ENTERED Zone",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+
+                    exited.forEach { nodeName ->
+                        android.widget.Toast.makeText(
+                            context,
+                            "ℹ️ $nodeName EXITED Zone",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
+            }
+
+            isFirstZoneCheck = false
+            previousZonePresence.clear()
+            previousZonePresence.putAll(currentZonePresence)
+
+            mapLibreMap?.let { map ->
+                MapLibreHelper.updateZoneCountLabels(map, zones, zoneCounts, context)
             }
         }
 
@@ -326,7 +319,7 @@ class FdroidMapViewProvider : MapViewProvider {
             if (!styleLoaded) return@LaunchedEffect
             val map = mapLibreMap ?: return@LaunchedEffect
 
-            kotlinx.coroutines.delay(300)
+            kotlinx.coroutines.delay(1000)
 
             val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum
             if (myNodeNum != null) {
