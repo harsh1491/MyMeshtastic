@@ -27,6 +27,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Typeface
+
 object MapLibreHelper {
 
     // Node & Zone Count annotations list — persists across updates
@@ -234,6 +238,8 @@ object MapLibreHelper {
 
     // ── 4. HIGH-CONTRAST NODE MARKERS ──
 
+    // ── 4. HIGH-CONTRAST NODE MARKERS WITH PERMANENT LONG NAME & STALE DIMMING ──
+
     fun updateNodeMarkers(
         map: MapLibreMap,
         nodes: List<NodeMarkerData>,
@@ -247,11 +253,19 @@ object MapLibreHelper {
         nodes.forEach { node ->
             val unitType = getUnitType(node.id)
             val isMyNode = node.id == myNodeId
-            val bitmap = loadUnitBitmap(context, unitType.drawableName, isMyNode)
+            val displayName = node.longName.ifBlank { node.shortName.ifBlank { node.id } }
+
+            val bitmap = loadUnitBitmap(
+                context = context,
+                drawableName = unitType.drawableName,
+                isMyNode = isMyNode,
+                displayName = displayName,
+                isStale = node.isStale
+            )
 
             val markerOptions = MarkerOptions()
                 .position(LatLng(node.lat, node.lon))
-                .title(node.shortName)
+                .title(displayName)
                 .snippet("Node: ${node.id}")
 
             if (bitmap != null) {
@@ -266,11 +280,13 @@ object MapLibreHelper {
         android.util.Log.d("MarkerDebug", "Added ${nodeAnnotations.size} annotation markers")
     }
 
-    // ── HIGH-CONTRAST TACTICAL CIRCULAR TOKEN ──
+    // ── HIGH-CONTRAST TACTICAL TOKEN + TOP LONG-NAME BANNER ──
     private fun loadUnitBitmap(
         context: Context,
         drawableName: String,
-        isMyNode: Boolean
+        isMyNode: Boolean,
+        displayName: String,
+        isStale: Boolean
     ): Bitmap? {
         return try {
             val resId = context.resources.getIdentifier(
@@ -278,49 +294,104 @@ object MapLibreHelper {
             )
             if (resId == 0) return null
 
-            // 1. Decode original transparent PNG directly (no pixel/color alteration)
             val original = BitmapFactory.decodeResource(context.resources, resId) ?: return null
 
-            // 2. Token dimensions
+            // 1. Prepare label text & measure dimensions
+            val safeLabel = if (displayName.length > 18) displayName.take(17) + "…" else displayName
+            val labelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 26f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+
+            val textWidth = labelTextPaint.measureText(safeLabel)
+            val pillPaddingH = 28f
+            val pillWidth = (textWidth + pillPaddingH).coerceAtLeast(110f)
+            val pillHeight = 40f
+            val gapBetweenPillAndToken = 8f
+
+            // 2. Compute composite canvas size (label on top, circular token below)
             val tokenSize = 130
-            val composite = Bitmap.createBitmap(tokenSize, tokenSize, Bitmap.Config.ARGB_8888)
+            val canvasWidth = maxOf(tokenSize, (pillWidth + 12f).toInt())
+            val tokenTop = (4f + pillHeight + gapBetweenPillAndToken).toInt()
+            val canvasHeight = tokenTop + tokenSize
+
+            val composite = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(composite)
-            val center = tokenSize / 2f
+
+            val centerX = canvasWidth / 2f
+            val accentColor = if (isMyNode) Color.parseColor("#00C853") else Color.parseColor("#0091EA")
+
+            // ── TOP SECTION: PERMANENT LONG NAME PILL ──
+            val pillLeft = centerX - (pillWidth / 2f)
+            val pillTop = 4f
+            val pillRect = RectF(pillLeft, pillTop, pillLeft + pillWidth, pillTop + pillHeight)
+
+            val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E6121A16") // Dark tactical background
+                style = Paint.Style.FILL
+            }
+            val pillBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f
+            }
+
+            canvas.drawRoundRect(pillRect, pillHeight / 2f, pillHeight / 2f, pillBgPaint)
+            canvas.drawRoundRect(pillRect, pillHeight / 2f, pillHeight / 2f, pillBorderPaint)
+
+            val textY = pillTop + (pillHeight / 2f) - ((labelTextPaint.descent() + labelTextPaint.ascent()) / 2f)
+            canvas.drawText(safeLabel, centerX, textY, labelTextPaint)
+
+            // ── BOTTOM SECTION: CIRCULAR UNIT TOKEN ──
+            val tokenCenterY = tokenTop + (tokenSize / 2f)
             val baseRadius = 56f
 
-            // Layer A: Subtle dark outer edge (keeps white disc visible against bright terrain)
+            // Layer A: Subtle dark outer edge
             val outerShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#44000000")
                 style = Paint.Style.STROKE
                 strokeWidth = 3f
             }
-            canvas.drawCircle(center, center, baseRadius + 1f, outerShadowPaint)
+            canvas.drawCircle(centerX, tokenCenterY, baseRadius + 1f, outerShadowPaint)
 
             // Layer B: Pure Solid White Disc
             val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.FILL
             }
-            canvas.drawCircle(center, center, baseRadius, discPaint)
+            canvas.drawCircle(centerX, tokenCenterY, baseRadius, discPaint)
 
-            // Layer C: Vibrant Tactical Border Ring
-            // Vibrant Green for "Me", Vibrant Blue for squad members
-            val ringColor = if (isMyNode) Color.parseColor("#00C853") else Color.parseColor("#0091EA")
+            // Layer C: Tactical Border Ring (Green for Me, Blue for Squad)
             val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ringColor
+                color = accentColor
                 style = Paint.Style.STROKE
                 strokeWidth = 7f
             }
-            canvas.drawCircle(center, center, baseRadius - 2f, ringPaint)
+            canvas.drawCircle(centerX, tokenCenterY, baseRadius - 2f, ringPaint)
 
-            // Layer D: Draw original transparent marker PNG cleanly inside
-            // Sized with breathing room so it sits neatly inside the white circle
+            // Layer D: Unit Icon PNG
             val iconSize = 78
             val scaledIcon = Bitmap.createScaledBitmap(original, iconSize, iconSize, true)
-            val offset = (tokenSize - iconSize) / 2f
-
+            val iconLeft = centerX - (iconSize / 2f)
+            val iconTop = tokenCenterY - (iconSize / 2f)
             val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(scaledIcon, offset, offset, iconPaint)
+            canvas.drawBitmap(scaledIcon, iconLeft, iconTop, iconPaint)
+
+            // 3. If node has not reported for > 2 minutes, dim and desaturate the entire marker
+            if (isStale) {
+                val dimmedBitmap = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+                val dimmedCanvas = Canvas(dimmedBitmap)
+                val colorMatrix = ColorMatrix().apply { setSaturation(0.2f) }
+                val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    alpha = 110 // ~43% opacity
+                    colorFilter = ColorMatrixColorFilter(colorMatrix)
+                }
+                dimmedCanvas.drawBitmap(composite, 0f, 0f, dimPaint)
+                composite.recycle()
+                return dimmedBitmap
+            }
 
             composite
         } catch (e: Exception) {
@@ -477,5 +548,7 @@ data class NodeMarkerData(
     val id: String,
     val lat: Double,
     val lon: Double,
-    val shortName: String
+    val longName: String,
+    val shortName: String = "",
+    val isStale: Boolean = false
 )

@@ -329,43 +329,37 @@ class FdroidMapViewProvider : MapViewProvider {
             kotlinx.coroutines.delay(300)
 
             val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum
-
             if (myNodeNum != null) {
                 battlefieldVm.setMyNodeId(myNodeNum.toString())
             }
 
-            // Add other nodes that have LoRa GPS
             val markerData = mutableListOf<NodeMarkerData>()
-
-            // Define how long a node can be silent before it disappears (in seconds)
-            // 900 seconds = 15 minutes. Adjust this to whatever fits your mission profile!
             val TIMEOUT_SECONDS = 120
             val currentTimeSecs = System.currentTimeMillis() / 1000
 
-            // Filter for nodes with valid GPS, NOT our own node, AND heard from recently
+            // Include all remote nodes with valid GPS; mark stale if silent > 120s
             nodes.filter { node ->
-                val hasPosition = node.validPosition != null
-                val isNotMe = node.num != myNodeNum
-
-                // Meshtastic stores lastHeard in seconds since epoch
-                val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
-                val isOnline = (currentTimeSecs - lastHeardSecs) <= TIMEOUT_SECONDS
-
-                hasPosition && isNotMe && isOnline
+                node.validPosition != null && node.num != myNodeNum
             }.forEach { node ->
+                val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
+                val isStale = (currentTimeSecs - lastHeardSecs) > TIMEOUT_SECONDS
+                val resolvedLongName = node.user?.long_name?.takeIf { it.isNotBlank() }
+                    ?: node.user?.short_name?.takeIf { it.isNotBlank() }
+                    ?: node.num.toString()
+
                 markerData.add(
                     NodeMarkerData(
                         id = node.num.toString(),
                         lat = node.latitude,
                         lon = node.longitude,
-                        shortName = node.user?.short_name ?: "?"
+                        longName = resolvedLongName,
+                        shortName = node.user?.short_name ?: "?",
+                        isStale = isStale
                     )
                 )
             }
 
-            // Add MY node — LoRa GPS first, phone GPS fallback
-            // Add MY node — LoRa GPS first, phone GPS fallback with retry
-            // Add MY node — LoRa GPS first, then active phone GPS request
+            // Add MY node (always active / never stale)
             if (myNodeNum != null) {
                 val myNode = nodes.firstOrNull { it.num == myNodeNum }
                 val myLoraLocation = if (myNode?.validPosition != null) {
@@ -378,23 +372,28 @@ class FdroidMapViewProvider : MapViewProvider {
                 if (myLoraLocation != null) {
                     lat = myLoraLocation.first
                     lon = myLoraLocation.second
-                    android.util.Log.d("MarkerFix", "MY MARKER: Using LoRa GPS")
                 } else {
-                    // Try cached first, then actively request fresh location
                     val cached = getPhoneLocation(context)
                     val location = cached ?: requestFreshLocation(context)
                     lat = location?.latitude
                     lon = location?.longitude
-                    android.util.Log.d("MarkerFix", "MY MARKER: ${if (location != null) "Using Phone GPS ${lat},${lon}" else "No GPS"}")
                 }
 
                 if (lat != null && lon != null) {
-                    markerData.add(NodeMarkerData(
-                        id = myNodeNum.toString(),
-                        lat = lat,
-                        lon = lon,
-                        shortName = myNode?.user?.short_name ?: "Me"
-                    ))
+                    val myLongName = myNode?.user?.long_name?.takeIf { it.isNotBlank() }
+                        ?: myNode?.user?.short_name?.takeIf { it.isNotBlank() }
+                        ?: "Me"
+
+                    markerData.add(
+                        NodeMarkerData(
+                            id = myNodeNum.toString(),
+                            lat = lat,
+                            lon = lon,
+                            longName = myLongName,
+                            shortName = myNode?.user?.short_name ?: "Me",
+                            isStale = false
+                        )
+                    )
                 }
             }
 
@@ -414,92 +413,74 @@ class FdroidMapViewProvider : MapViewProvider {
 
             val cachedLoc = getPhoneLocation(context)
             val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum
-
-            // Define matching time metrics (120 seconds online check)
             val TIMEOUT_SECONDS = 120
             val currentTimeSecs = System.currentTimeMillis() / 1000
 
-            if (cachedLoc != null && myNodeNum != null) {
-                val map = mapLibreMap ?: return@LaunchedEffect
+            fun buildInitialMarkers(fallbackLat: Double, fallbackLon: Double): List<NodeMarkerData> {
                 val currentNodes = mapViewModel.nodes.value
-                val markerData = mutableListOf<NodeMarkerData>()
+                val list = mutableListOf<NodeMarkerData>()
 
-                // ── FIXED LINE: Added active online filters to stop historical garbage placements ──
                 currentNodes.filter { node ->
-                    val hasPosition = node.validPosition != null
-                    val isNotMe = node.num != myNodeNum
-                    val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
-                    val isOnline = (currentTimeSecs - lastHeardSecs) <= TIMEOUT_SECONDS
-                    hasPosition && isNotMe && isOnline
+                    node.validPosition != null && node.num != myNodeNum
                 }.forEach { node ->
-                    markerData.add(NodeMarkerData(
-                        id = node.num.toString(),
-                        lat = node.latitude,
-                        lon = node.longitude,
-                        shortName = node.user?.short_name ?: "?"
-                    ))
+                    val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
+                    val isStale = (currentTimeSecs - lastHeardSecs) > TIMEOUT_SECONDS
+                    val resolvedLongName = node.user?.long_name?.takeIf { it.isNotBlank() }
+                        ?: node.user?.short_name?.takeIf { it.isNotBlank() }
+                        ?: node.num.toString()
+
+                    list.add(
+                        NodeMarkerData(
+                            id = node.num.toString(),
+                            lat = node.latitude,
+                            lon = node.longitude,
+                            longName = resolvedLongName,
+                            shortName = node.user?.short_name ?: "?",
+                            isStale = isStale
+                        )
+                    )
                 }
 
                 val myNode = currentNodes.firstOrNull { it.num == myNodeNum }
-                val myLat = myNode?.takeIf { it.validPosition != null }?.latitude ?: cachedLoc.latitude
-                val myLon = myNode?.takeIf { it.validPosition != null }?.longitude ?: cachedLoc.longitude
+                val myLat = myNode?.takeIf { it.validPosition != null }?.latitude ?: fallbackLat
+                val myLon = myNode?.takeIf { it.validPosition != null }?.longitude ?: fallbackLon
+                val myLongName = myNode?.user?.long_name?.takeIf { it.isNotBlank() }
+                    ?: myNode?.user?.short_name?.takeIf { it.isNotBlank() }
+                    ?: "Me"
 
-                markerData.add(NodeMarkerData(
-                    id = myNodeNum.toString(),
-                    lat = myLat,
-                    lon = myLon,
-                    shortName = myNode?.user?.short_name ?: "Me"
-                ))
+                list.add(
+                    NodeMarkerData(
+                        id = myNodeNum.toString(),
+                        lat = myLat,
+                        lon = myLon,
+                        longName = myLongName,
+                        shortName = myNode?.user?.short_name ?: "Me",
+                        isStale = false
+                    )
+                )
+                return list
+            }
 
+            if (cachedLoc != null && myNodeNum != null) {
+                val map = mapLibreMap ?: return@LaunchedEffect
                 battlefieldVm.setMyNodeId(myNodeNum.toString())
                 MapLibreHelper.updateNodeMarkers(
                     map = map,
-                    nodes = markerData,
+                    nodes = buildInitialMarkers(cachedLoc.latitude, cachedLoc.longitude),
                     context = context,
                     myNodeId = myNodeNum.toString(),
                     getUnitType = { nodeId -> battlefieldVm.getUnitTypeForNode(nodeId) }
                 )
             }
 
-            // Then try fresh GPS and update again with the same filters
             kotlinx.coroutines.delay(500)
             val freshLoc = requestFreshLocation(context)
             if (freshLoc != null && myNodeNum != null) {
                 val map = mapLibreMap ?: return@LaunchedEffect
-                val currentNodes = mapViewModel.nodes.value
-                val markerData = mutableListOf<NodeMarkerData>()
-
-                // ── FIXED LINE: Added matching filters here as well ──
-                currentNodes.filter { node ->
-                    val hasPosition = node.validPosition != null
-                    val isNotMe = node.num != myNodeNum
-                    val lastHeardSecs = node.lastHeard?.toLong() ?: 0L
-                    val isOnline = (currentTimeSecs - lastHeardSecs) <= TIMEOUT_SECONDS
-                    hasPosition && isNotMe && isOnline
-                }.forEach { node ->
-                    markerData.add(NodeMarkerData(
-                        id = node.num.toString(),
-                        lat = node.latitude,
-                        lon = node.longitude,
-                        shortName = node.user?.short_name ?: "?"
-                    ))
-                }
-
-                val myNode = currentNodes.firstOrNull { it.num == myNodeNum }
-                val myLat = myNode?.takeIf { it.validPosition != null }?.latitude ?: freshLoc.latitude
-                val myLon = myNode?.takeIf { it.validPosition != null }?.longitude ?: freshLoc.longitude
-
-                markerData.add(NodeMarkerData(
-                    id = myNodeNum.toString(),
-                    lat = myLat,
-                    lon = myLon,
-                    shortName = myNode?.user?.short_name ?: "Me"
-                ))
-
                 battlefieldVm.setMyNodeId(myNodeNum.toString())
                 MapLibreHelper.updateNodeMarkers(
                     map = map,
-                    nodes = markerData,
+                    nodes = buildInitialMarkers(freshLoc.latitude, freshLoc.longitude),
                     context = context,
                     myNodeId = myNodeNum.toString(),
                     getUnitType = { nodeId -> battlefieldVm.getUnitTypeForNode(nodeId) }
