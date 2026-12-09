@@ -21,19 +21,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eygraber.uri.toKmpUri
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.util.toDate
 import org.meshtastic.core.common.util.toInstant
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.core.navigation.WifiProvisionRoute
-import org.meshtastic.core.prefs.BattlefieldPrefs
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.bottom_nav_settings
 import org.meshtastic.core.resources.export_configuration
 import org.meshtastic.core.resources.filter_settings
-import org.meshtastic.core.resources.help_and_documentation
 import org.meshtastic.core.resources.import_configuration
 import org.meshtastic.core.resources.preferences_language
 import org.meshtastic.core.resources.remotely_administrating
@@ -62,7 +59,9 @@ import org.meshtastic.proto.DeviceProfile
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-import org.meshtastic.feature.settings.EmergencyWipeSection
+// false = STAN (Operational field build)
+// true  = STAN config (Full admin configuration build)
+//const val IS_STAN_CONFIG = false
 
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -80,9 +79,6 @@ fun SettingsScreen(
     val isOtaCapable by settingsViewModel.isOtaCapable.collectAsStateWithLifecycle()
     val destNode by viewModel.destNode.collectAsStateWithLifecycle()
     val state by viewModel.radioConfigState.collectAsStateWithLifecycle()
-
-    // ── Battlefield Config ──
-
 
     var deviceProfile by remember { mutableStateOf<DeviceProfile?>(null) }
     var showEditDeviceProfileDialog by remember { mutableStateOf(false) }
@@ -183,7 +179,7 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // ── BATTLEFIELD CONFIG — always first ──
+            // ── BATTLEFIELD CONFIG — always visible ──
             ExpressiveSection(title = "Battlefield Config") {
                 ListItem(
                     text = "Battlefield Config",
@@ -194,36 +190,39 @@ fun SettingsScreen(
                 }
             }
 
-            RadioConfigItemList(
-                state = state,
-                isManaged = localConfig.security?.is_managed ?: false,
-                isOtaCapable = isOtaCapable,
-                onRouteClick = { route ->
-                    val navRoute =
-                        when (route) {
-                            is ConfigRoute -> route.route
-                            is ModuleRoute -> route.route
-                            else -> null
-                        }
-                    navRoute?.let { onNavigate(it) }
-                },
-                onImport = {
-                    viewModel.clearPacketResponse()
-                    deviceProfile = null
-                    val intent =
-                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/*"
-                        }
-                    importConfigLauncher.launch(intent)
-                },
-                onExport = {
-                    viewModel.clearPacketResponse()
-                    deviceProfile = null
-                    showEditDeviceProfileDialog = true
-                },
-                onNavigate = onNavigate,
-            )
+            // ── HIDDEN IN STAN: User, LoRa, Channels, Security, Device/Module Config, Import/Export, Admin, Firmware, Clean DB ──
+            if (IS_STAN_CONFIG) {
+                RadioConfigItemList(
+                    state = state,
+                    isManaged = localConfig.security?.is_managed ?: false,
+                    isOtaCapable = isOtaCapable,
+                    onRouteClick = { route ->
+                        val navRoute =
+                            when (route) {
+                                is ConfigRoute -> route.route
+                                is ModuleRoute -> route.route
+                                else -> null
+                            }
+                        navRoute?.let { onNavigate(it) }
+                    },
+                    onImport = {
+                        viewModel.clearPacketResponse()
+                        deviceProfile = null
+                        val intent =
+                            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "application/*"
+                            }
+                        importConfigLauncher.launch(intent)
+                    },
+                    onExport = {
+                        viewModel.clearPacketResponse()
+                        deviceProfile = null
+                        showEditDeviceProfileDialog = true
+                    },
+                    onNavigate = onNavigate,
+                )
+            }
 
             if (state.isLocal) {
                 PrivacySection(
@@ -243,12 +242,15 @@ fun SettingsScreen(
                     onShowThemePicker = { showThemePickerDialog = true },
                 )
 
-                ExpressiveSection(title = stringResource(Res.string.wifi_devices)) {
-                    ListItem(
-                        text = stringResource(Res.string.wifi_devices),
-                        leadingIcon = MeshtasticIcons.Wifi
-                    ) {
-                        onNavigate(WifiProvisionRoute.WifiProvision())
+                // ── HIDDEN IN STAN: WiFi provisioning for mPWRD-OS ──
+                if (IS_STAN_CONFIG) {
+                    ExpressiveSection(title = stringResource(Res.string.wifi_devices)) {
+                        ListItem(
+                            text = stringResource(Res.string.wifi_devices),
+                            leadingIcon = MeshtasticIcons.Wifi
+                        ) {
+                            onNavigate(WifiProvisionRoute.WifiProvision())
+                        }
                     }
                 }
 
@@ -261,12 +263,15 @@ fun SettingsScreen(
                     }
                 }
 
-                PersistenceSection(
-                    cacheLimit = settingsViewModel.dbCacheLimit.collectAsStateWithLifecycle().value,
-                    onSetCacheLimit = { settingsViewModel.setDbCacheLimit(it) },
-                    nodeShortName = ourNode?.user?.short_name ?: "",
-                    onExportData = { settingsViewModel.saveDataCsv(it.toKmpUri()) },
-                )
+                // ── HIDDEN IN STAN: Device DB cache limit, Export rangetest packets, Export all packets ──
+                if (IS_STAN_CONFIG) {
+                    PersistenceSection(
+                        cacheLimit = settingsViewModel.dbCacheLimit.collectAsStateWithLifecycle().value,
+                        onSetCacheLimit = { settingsViewModel.setDbCacheLimit(it) },
+                        nodeShortName = ourNode?.user?.short_name ?: "",
+                        onExportData = { settingsViewModel.saveDataCsv(it.toKmpUri()) },
+                    )
+                }
 
                 AppInfoSection(
                     appVersionName = settingsViewModel.appVersionName,
@@ -277,40 +282,28 @@ fun SettingsScreen(
                 )
             }
 
-//            ExpressiveSection(title = stringResource(Res.string.help_and_documentation)) {
-//                ListItem(
-//                    text = stringResource(Res.string.help_and_documentation),
-//                    leadingIcon = MeshtasticIcons.HelpOutline,
-//                ) {
-//                    onNavigate(SettingsRoute.HelpDocs)
-//                }
-//            }
+            // ── HIDDEN IN STAN: Drone Detection Alarm Audio ──
+            if (IS_STAN_CONFIG) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val sharedPrefs = remember { context.getSharedPreferences("battlefield_alerts", android.content.Context.MODE_PRIVATE) }
+                var alarmSoundOn by remember { mutableStateOf(sharedPrefs.getBoolean("drone_alarm_sound", true)) }
 
-
-            // ── ADD THIS BLOCK: Drone Alarm Settings Row ──
-            // ── Drone Detection Configuration Row ──
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val sharedPrefs = remember { context.getSharedPreferences("battlefield_alerts", android.content.Context.MODE_PRIVATE) }
-            var alarmSoundOn by remember { mutableStateOf(sharedPrefs.getBoolean("drone_alarm_sound", true)) }
-
-            ExpressiveSection(title = "Drone Detection Configuration") {
-                org.meshtastic.core.ui.component.ListItem(
-                    text = "Drone Detection Alarm Audio",
-                    supportingText = if (alarmSoundOn) "Siren enabled on target acquisition" else "Silent monitoring mode active",
-                    leadingIcon = MeshtasticIcons.HelpOutline,
-                    trailingIcon = null
-                ) {
-                    val nextValue = !alarmSoundOn
-                    alarmSoundOn = nextValue // Updates the UI instantly
-                    sharedPrefs.edit().putBoolean("drone_alarm_sound", nextValue).apply() // Saves to disk
-                    android.util.Log.d("SettingsAlert", "Drone alarm sound written directly to preferences: $nextValue")
+                ExpressiveSection(title = "Drone Detection Configuration") {
+                    org.meshtastic.core.ui.component.ListItem(
+                        text = "Drone Detection Alarm Audio",
+                        supportingText = if (alarmSoundOn) "Siren enabled on target acquisition" else "Silent monitoring mode active",
+                        leadingIcon = MeshtasticIcons.HelpOutline,
+                        trailingIcon = null
+                    ) {
+                        val nextValue = !alarmSoundOn
+                        alarmSoundOn = nextValue
+                        sharedPrefs.edit().putBoolean("drone_alarm_sound", nextValue).apply()
+                        android.util.Log.d("SettingsAlert", "Drone alarm sound written directly to preferences: $nextValue")
+                    }
                 }
             }
 
-
-
-
-            // ── Emergency Data Wipe — always last ──
+            // ── Emergency Data Wipe — always visible ──
             EmergencyWipeSection()
         }
     }
