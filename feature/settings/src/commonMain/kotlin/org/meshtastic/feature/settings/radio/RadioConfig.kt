@@ -67,6 +67,10 @@ import org.meshtastic.core.ui.icon.Upload
 import org.meshtastic.feature.settings.component.ExpressiveSection
 import org.meshtastic.feature.settings.navigation.ConfigRoute
 
+import org.meshtastic.feature.settings.TacticalRadioOptionsSection
+import org.meshtastic.feature.settings.component.ExpressiveSection
+//import org.meshtastic.feature.settings.navigation.ConfigRoute
+
 @Composable
 fun RadioConfigItemList(
     state: RadioConfigState,
@@ -111,6 +115,8 @@ private fun RadioConfigSection(isManaged: Boolean, enabled: Boolean, onRouteClic
                 onRouteClick(it)
             }
         }
+
+        TacticalRadioOptionsSection()
     }
 }
 

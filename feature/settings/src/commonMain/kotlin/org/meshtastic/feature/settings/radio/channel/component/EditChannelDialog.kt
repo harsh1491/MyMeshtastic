@@ -49,6 +49,12 @@ import org.meshtastic.core.ui.component.SwitchPreference
 import org.meshtastic.proto.ChannelSettings
 import org.meshtastic.proto.ModuleSettings
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import okio.ByteString
+
 @Suppress("LongMethod")
 @Composable
 fun EditChannelDialog(
@@ -75,16 +81,16 @@ fun EditChannelDialog(
                 EditTextPreference(
                     title = stringResource(Res.string.channel_name),
                     value =
-                    if (isFocused) {
-                        channelInput.name
-                    } else {
-                        channelInput.name.ifEmpty { modemPresetName }
-                    },
+                        if (isFocused) {
+                            channelInput.name
+                        } else {
+                            channelInput.name.ifEmpty { modemPresetName }
+                        },
                     maxSize = 11, // name max_size:12
                     enabled = true,
                     isError = false,
                     keyboardOptions =
-                    KeyboardOptions.Default.copy(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                        KeyboardOptions.Default.copy(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     onValueChanged = {
                         val defaultPsk = Channel.default.settings.psk
@@ -111,6 +117,14 @@ fun EditChannelDialog(
                         }
                     },
                     onGenerateKey = { channelInput = channelInput.copy(psk = Channel.getRandomKey()) },
+                )
+
+                val pskInfo = remember(channelInput.psk) { detectPskStrength(channelInput.psk) }
+                Text(
+                    text = pskInfo.label,
+                    color = pskInfo.color,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
                 )
 
                 SwitchPreference(
@@ -141,4 +155,18 @@ fun EditChannelDialog(
             }
         },
     )
+}
+
+
+private data class PskStrengthInfo(
+    val label: String,
+    val color: Color,
+)
+
+private fun detectPskStrength(psk: ByteString): PskStrengthInfo = when (psk.size) {
+    0 -> PskStrengthInfo("Unencrypted (0-bit)", Color(0xFFE53935))
+    1 -> PskStrengthInfo("Default Key — 128-bit (Simple / Weak)", Color(0xFFFFA726))
+    16 -> PskStrengthInfo("Encryption: 128-bit (AES-128)", Color(0xFF42A5F5))
+    32 -> PskStrengthInfo("Encryption: 256-bit (AES-256)", Color(0xFF66BB6A))
+    else -> PskStrengthInfo("Encryption: ${psk.size * 8}-bit", Color(0xFFFFA726))
 }
