@@ -59,6 +59,11 @@ import org.meshtastic.proto.DeviceProfile
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+//import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+
 // false = STAN (Operational field build)
 // true  = STAN config (Full admin configuration build)
 //const val IS_STAN_CONFIG = false
@@ -302,6 +307,33 @@ fun SettingsScreen(
                     }
                 }
             }
+
+
+            // ── Account Logout — always visible ──
+            val logoutContext = androidx.compose.ui.platform.LocalContext.current
+            ExpressiveSection(title = "Account") {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        logoutContext
+                            .getSharedPreferences("stan_auth", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean("is_logged_in", false)
+                            .apply()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    androidx.compose.material3.Text(
+                        text = "Logout",
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onError,
+                    )
+                }
+            }
+
 
             // ── Emergency Data Wipe — always visible ──
             EmergencyWipeSection()

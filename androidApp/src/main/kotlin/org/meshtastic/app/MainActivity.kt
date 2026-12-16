@@ -37,6 +37,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -124,6 +129,8 @@ class MainActivity : AppCompatActivity() {
      */
     internal val meshServiceClient: MeshServiceClient by inject { parametersOf(this) }
 
+//    private var isAuthenticated by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
 
         // Emergency wipe check — must be first
@@ -132,6 +139,8 @@ class MainActivity : AppCompatActivity() {
             android.os.Process.killProcess(android.os.Process.myPid())
             return
         }
+
+        StanAuthManager.init(this)
 
 
         installSplashScreen()
@@ -275,15 +284,21 @@ class MainActivity : AppCompatActivity() {
 
                 AppCompositionLocals {
                     AppTheme(dynamicColor = dynamic, darkTheme = dark) {
-                        val appIntroCompleted by model.appIntroCompleted.collectAsStateWithLifecycle()
-
                         ReportDrawnWhen { true }
 
-                        if (appIntroCompleted) {
-                            MainScreen()
+                        if (!StanAuthManager.isAuthenticated) {
+                            StanLoginScreen(
+                                onLoginSuccess = { StanAuthManager.login(this@MainActivity) },
+                            )
                         } else {
-                            val introViewModel = koinViewModel<IntroViewModel>()
-                            AppIntroductionScreen(onDone = { model.onAppIntroCompleted() }, viewModel = introViewModel)
+                            val appIntroCompleted by model.appIntroCompleted.collectAsStateWithLifecycle()
+
+                            if (appIntroCompleted) {
+                                MainScreen()
+                            } else {
+                                val introViewModel = koinViewModel<IntroViewModel>()
+                                AppIntroductionScreen(onDone = { model.onAppIntroCompleted() }, viewModel = introViewModel)
+                            }
                         }
                     }
                 }
@@ -305,6 +320,19 @@ class MainActivity : AppCompatActivity() {
         // reality without requiring the user to physically replug.
         usbRepository.refreshState()
     }
+
+//    override fun onStop() {
+//        super.onStop()
+//        if (!isChangingConfigurations && isAppInBackground()) {
+//            isAuthenticated = false
+//        }
+//    }
+
+//    private fun isAppInBackground(): Boolean {
+//        val appProcessInfo = android.app.ActivityManager.RunningAppProcessInfo()
+//        android.app.ActivityManager.getMyMemoryState(appProcessInfo)
+//        return appProcessInfo.importance != android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+//    }
 
     @Suppress("LongMethod")
     @Composable

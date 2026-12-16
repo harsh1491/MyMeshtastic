@@ -93,8 +93,12 @@ class BattlefieldViewModel(
         val msg = "UT:$nodeId,${unitType.code}"
         android.util.Log.d("BattlefieldSync", "Sending: $msg")
         scope.launch {
-            val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)
-            radioController.sendMessage(p)
+            try {
+                val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)
+                radioController.sendMessage(p)
+            } catch (e: Exception) {
+                android.util.Log.w("BattlefieldSync", "Skipped sending UT packet (radio disconnected): ${e.message}")
+            }
         }
     }
 
@@ -111,8 +115,12 @@ class BattlefieldViewModel(
         val msg = "WIPE:$targetNodeId"
         android.util.Log.w("BattlefieldSync", "CRITICAL: Broadcasting Remote Wipe Command -> $msg")
         scope.launch {
-            val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)
-            radioController.sendMessage(p)
+            try {
+                val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)
+                radioController.sendMessage(p)
+            } catch (e: Exception) {
+                android.util.Log.w("BattlefieldSync", "Skipped sending WIPE packet (radio disconnected): ${e.message}")
+            }
         }
     }
 
