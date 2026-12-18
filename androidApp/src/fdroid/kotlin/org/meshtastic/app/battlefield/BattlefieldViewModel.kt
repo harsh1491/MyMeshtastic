@@ -92,6 +92,13 @@ class BattlefieldViewModel(
     private fun sendUnitTypeMessage(nodeId: String, unitType: UnitType) {
         val msg = "UT:$nodeId,${unitType.code}"
         android.util.Log.d("BattlefieldSync", "Sending: $msg")
+        org.meshtastic.app.gateway.MissionRecorderManager.logEvent(
+            category = "UNIT_TYPE_UPDATE",
+            sourceId = nodeId,
+            destinationId = "BROADCAST",
+            extraFields = mapOf("unit_role" to unitType.name, "unit_code" to unitType.code),
+            payload = msg,
+        )
         scope.launch {
             try {
                 val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)

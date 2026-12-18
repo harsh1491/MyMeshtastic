@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         StanAuthManager.init(this)
+        org.meshtastic.app.gateway.MissionRecorderManager.init(this)
 
 
         installSplashScreen()
