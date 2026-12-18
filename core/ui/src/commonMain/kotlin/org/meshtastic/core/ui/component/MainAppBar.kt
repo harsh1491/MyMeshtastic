@@ -19,31 +19,52 @@ package org.meshtastic.core.ui.component
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.koinInject
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.resources.Res
@@ -68,50 +89,94 @@ fun MainAppBar(
     onClickChip: (Node) -> Unit,
     brandingContent: @Composable () -> Unit = { EventAwareBranding() },
 ) {
-    TopAppBar(
-        title = {
-            Text(
-                text = title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleLargeEmphasized,
-            )
-        },
-        subtitle = {
-            subtitle?.let {
-                Text(
-                    text = it,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        modifier = modifier,
-        if (canNavigateUp) {
-            {
-                IconButton(onClick = onNavigateUp) {
-                    Icon(
-                        imageVector = MeshtasticIcons.ArrowBack,
-                        contentDescription = stringResource(Res.string.navigate_back),
+    val colorScheme = MaterialTheme.colorScheme
+
+    Column(modifier = modifier) {
+        TopAppBar(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!canNavigateUp) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .width(3.dp)
+                                    .height(18.dp)
+                                    .background(colorScheme.primary, RoundedCornerShape(1.dp)),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = colorScheme.onSurface,
                     )
                 }
-            }
-        } else {
-            { brandingContent() }
-        },
-        actions = {
-            TopBarActions(ourNode = ourNode, showNodeChip = showNodeChip, actions = actions, onClickChip = onClickChip)
-        },
-    )
+            },
+            subtitle = {
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            modifier = Modifier,
+            if (canNavigateUp) {
+                {
+                    IconButton(onClick = onNavigateUp) {
+                        Icon(
+                            imageVector = MeshtasticIcons.ArrowBack,
+                            contentDescription = stringResource(Res.string.navigate_back),
+                            tint = colorScheme.onSurface,
+                        )
+                    }
+                }
+            } else {
+                { brandingContent() }
+            },
+            actions = {
+                TopBarActions(
+                    ourNode = ourNode,
+                    showNodeChip = showNodeChip,
+                    actions = actions,
+                    onClickChip = onClickChip,
+                )
+            },
+            colors =
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.surfaceContainerLow,
+                    scrolledContainerColor = colorScheme.surfaceContainer,
+                    navigationIconContentColor = colorScheme.onSurface,
+                    titleContentColor = colorScheme.onSurface,
+                    actionIconContentColor = colorScheme.onSurface,
+                ),
+        )
+        HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
+    }
 }
 
-/** Reads [LocalEventBranding] to show event artwork (with tap → snackbar), or the default Meshtastic logo. */
+/** Reads [LocalEventBranding] to show event artwork (with tap -> snackbar), or the app logo in a bordered badge. */
 @Composable
 private fun EventAwareBranding() {
     val eventEdition = LocalEventBranding.current
     val iconRes = eventEdition?.iconRes
+    val badgeShape = RoundedCornerShape(4.dp)
+    val badgeModifier =
+        Modifier
+            .padding(start = 10.dp, end = 4.dp)
+            .size(32.dp)
+            .clip(badgeShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, badgeShape)
+
     if (iconRes != null) {
         val scope = rememberCoroutineScope()
         val snackbarManager = koinInject<SnackbarManager>()
@@ -120,18 +185,19 @@ private fun EventAwareBranding() {
             contentDescription = eventEdition.name,
             contentScale = ContentScale.Fit,
             modifier =
-            Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) {
-                scope.launch {
-                    val message = getString(eventEdition.welcomeMessageRes)
-                    snackbarManager.showSnackbar(message)
-                }
-            },
+                badgeModifier.clickable(role = Role.Button) {
+                    scope.launch {
+                        val message = getString(eventEdition.welcomeMessageRes)
+                        snackbarManager.showSnackbar(message)
+                    }
+                },
         )
     } else {
         Image(
             painter = painterResource(Res.drawable.ic_meshtastic),
             contentDescription = "Logo",
-            modifier = Modifier.size(32.dp).clip(CircleShape)
+            contentScale = ContentScale.Fit,
+            modifier = badgeModifier,
         )
     }
 }
@@ -145,9 +211,65 @@ private fun TopBarActions(
 ) {
     AnimatedVisibility(visible = showNodeChip, enter = fadeIn(), exit = fadeOut()) {
         ourNode?.let { node ->
-            NodeChip(modifier = Modifier.padding(horizontal = 16.dp), node = node, onClick = onClickChip)
+            HostNodeBadge(
+                modifier = Modifier.padding(end = 6.dp),
+                node = node,
+                onClick = onClickChip,
+            )
         }
     }
 
     actions()
+}
+
+/** Compact bordered status badge for the connected host node, displaying Long Name instead of a colored pill. */
+@Composable
+private fun HostNodeBadge(
+    modifier: Modifier = Modifier,
+    node: Node,
+    onClick: (Node) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val (_, nodeColor) = node.colors
+    val accentColor = if (node.isIgnored) colorScheme.outline else Color(nodeColor)
+    val displayName =
+        node.user.long_name.ifBlank {
+            node.user.short_name.ifEmpty { "???" }
+        }
+
+    Surface(
+        onClick = { onClick(node) },
+        modifier =
+            modifier
+                .widthIn(max = 140.dp)
+                .semantics { contentDescription = displayName },
+        shape = RoundedCornerShape(3.dp),
+        color = colorScheme.surfaceContainerHigh,
+        contentColor = colorScheme.onSurface,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .background(accentColor, RoundedCornerShape(1.dp)),
+            )
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface,
+                textDecoration = TextDecoration.LineThrough.takeIf { node.isIgnored },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }

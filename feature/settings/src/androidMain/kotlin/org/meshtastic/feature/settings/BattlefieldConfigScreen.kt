@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -53,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -69,13 +69,6 @@ import org.meshtastic.core.ui.component.MainAppBar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val MilitaryGreen = Color(0xFF4CAF50)
-private val DarkBackground = Color(0xFF0F1A0F)
-private val DialogBackground = Color(0xFF1A261A)
-private val TextColor = Color(0xFFE8F5E9)
-private val SubTextColor = Color(0xFF81C784)
-private val UnsavedAmber = Color(0xFFFFB300)
 
 // Simple local data class — no dependency on androidApp
 private data class UnitInfo(val code: String, val displayName: String, val drawableName: String)
@@ -97,6 +90,7 @@ private val unitTypes = listOf(
 
 @Composable
 fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
     val prefs: BattlefieldPrefs = koinInject()
     val currentOperationId by prefs.operationId.collectAsStateWithLifecycle()
     val currentMissionId by prefs.missionId.collectAsStateWithLifecycle()
@@ -171,7 +165,6 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                         val rawJson = sp.getString("available_missions_json", "[]").orEmpty()
                         availableMissions = parseMissionDbOptions(rawJson)
                         isLoadingList = false
-                        // Clear selection if the file is no longer in the refreshed list
                         if (selectedMission != null && availableMissions.none {
                                 it.fileName == selectedMission?.fileName && it.source == selectedMission?.source
                             }
@@ -214,11 +207,11 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
     if (showStartOptionsDialog) {
         AlertDialog(
             onDismissRequest = { showStartOptionsDialog = false },
-            containerColor = DialogBackground,
+            containerColor = colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = "START MISSION",
-                    color = MilitaryGreen,
+                    color = colorScheme.primary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
@@ -228,7 +221,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Start a fresh database file or continue recording into an existing .db file.",
-                        color = SubTextColor,
+                        color = colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
                     Button(
@@ -239,11 +232,11 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                             showCreateDialog = true
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MilitaryGreen),
+                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                     ) {
                         Text(
                             text = "CREATE MISSION",
-                            color = Color.White,
+                            color = colorScheme.onPrimary,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
                         )
@@ -257,8 +250,8 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                             sendRecorderCommand(action = "REFRESH_LIST")
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, MilitaryGreen),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextColor),
+                        border = BorderStroke(1.dp, colorScheme.primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
                     ) {
                         Text(
                             text = "SELECT MISSION",
@@ -271,7 +264,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showStartOptionsDialog = false }) {
-                    Text("CANCEL", color = SubTextColor)
+                    Text("CANCEL", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -282,11 +275,11 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
         val previewFileName = sanitizePreviewDbName(newDbName)
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            containerColor = DialogBackground,
+            containerColor = colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = "CREATE MISSION",
-                    color = MilitaryGreen,
+                    color = colorScheme.primary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
@@ -296,7 +289,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Enter a name for the database file (this will not change your Mission ID).",
-                        color = SubTextColor,
+                        color = colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
                     OutlinedTextField(
@@ -305,31 +298,37 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                             newDbName = it
                             createNameError = null
                         },
-                        label = { Text("Database Name", color = SubTextColor) },
-                        placeholder = { Text("e.g. Alpha_Patrol", color = SubTextColor.copy(alpha = 0.5f)) },
+                        label = { Text("Database Name", color = colorScheme.onSurfaceVariant) },
+                        placeholder = {
+                            Text(
+                                "e.g. Alpha_Patrol",
+                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            )
+                        },
                         singleLine = true,
                         isError = createNameError != null,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MilitaryGreen,
-                            unfocusedBorderColor = SubTextColor,
-                            focusedTextColor = TextColor,
-                            unfocusedTextColor = TextColor,
-                            cursorColor = MilitaryGreen,
-                            focusedLabelColor = MilitaryGreen,
+                            focusedBorderColor = colorScheme.primary,
+                            unfocusedBorderColor = colorScheme.outline,
+                            focusedTextColor = colorScheme.onSurface,
+                            unfocusedTextColor = colorScheme.onSurface,
+                            cursorColor = colorScheme.primary,
+                            focusedLabelColor = colorScheme.primary,
+                            unfocusedLabelColor = colorScheme.onSurfaceVariant,
                         ),
                     )
                     if (createNameError != null) {
                         Text(
                             text = createNameError.orEmpty(),
-                            color = Color(0xFFFF5252),
+                            color = colorScheme.error,
                             fontSize = 11.sp,
                         )
                     } else if (previewFileName.isNotEmpty()) {
                         Text(
                             text = "File: $previewFileName",
-                            color = TextColor,
+                            color = colorScheme.onSurface,
                             fontSize = 11.sp,
                         )
                     }
@@ -342,7 +341,6 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                             createNameError = "Enter a valid name using letters, numbers, - or _."
                             return@Button
                         }
-                        // Persist current Operation/Mission IDs & unit role without overriding Mission ID
                         prefs.setOperationId(draftOperationId)
                         prefs.setMissionId(draftMissionId)
                         prefs.setUnitTypeCode(draftUnitTypeCode)
@@ -350,14 +348,14 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                         sendRecorderCommand(action = "CREATE", dbName = newDbName)
                         showCreateDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MilitaryGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                 ) {
-                    Text("START", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("START", color = colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("CANCEL", color = SubTextColor)
+                    Text("CANCEL", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -367,7 +365,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
     if (showSelectDialog) {
         AlertDialog(
             onDismissRequest = { showSelectDialog = false },
-            containerColor = DialogBackground,
+            containerColor = colorScheme.surfaceContainerHigh,
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -376,7 +374,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                 ) {
                     Text(
                         text = "SELECT MISSION DB",
-                        color = MilitaryGreen,
+                        color = colorScheme.primary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp,
@@ -387,7 +385,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                             sendRecorderCommand(action = "REFRESH_LIST")
                         },
                     ) {
-                        Text("REFRESH", color = SubTextColor, fontSize = 11.sp)
+                        Text("REFRESH", color = colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             },
@@ -400,7 +398,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                                 .height(140.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(color = MilitaryGreen, modifier = Modifier.size(32.dp))
+                            CircularProgressIndicator(color = colorScheme.primary, modifier = Modifier.size(32.dp))
                         }
                     }
 
@@ -413,7 +411,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                         ) {
                             Text(
                                 text = "No .db mission files found yet.",
-                                color = SubTextColor,
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
                         }
@@ -434,22 +432,22 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                                         selectedMission?.source == item.source &&
                                         selectedMission?.uri == item.uri
                                 val isUnsaved = item.source == "STAGING"
-                                val badgeColor = if (isUnsaved) UnsavedAmber else MilitaryGreen
+                                val badgeColor = if (isUnsaved) colorScheme.tertiary else colorScheme.primary
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .background(
-                                            if (isSelected) MilitaryGreen.copy(alpha = 0.16f)
-                                            else DarkBackground
+                                            if (isSelected) colorScheme.primary.copy(alpha = 0.14f)
+                                            else colorScheme.background,
                                         )
                                         .border(
                                             BorderStroke(
                                                 width = if (isSelected) 2.dp else 1.dp,
-                                                color = if (isSelected) MilitaryGreen else Color(0xFF3A4A3A),
+                                                color = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
                                             ),
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(4.dp),
                                         )
                                         .clickable { selectedMission = item }
                                         .padding(10.dp),
@@ -462,7 +460,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                                     ) {
                                         Text(
                                             text = item.fileName,
-                                            color = TextColor,
+                                            color = colorScheme.onSurface,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.weight(1f),
@@ -474,13 +472,13 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier
-                                                .border(BorderStroke(1.dp, badgeColor), RoundedCornerShape(4.dp))
+                                                .border(BorderStroke(1.dp, badgeColor), RoundedCornerShape(2.dp))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
                                     Text(
                                         text = "${formatModifiedDate(item.lastModified)}  •  ${formatFileSize(item.sizeBytes)}",
-                                        color = SubTextColor,
+                                        color = colorScheme.onSurfaceVariant,
                                         fontSize = 10.sp,
                                     )
                                 }
@@ -506,14 +504,14 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                         showSelectDialog = false
                     },
                     enabled = selectedMission != null && !isLoadingList,
-                    colors = ButtonDefaults.buttonColors(containerColor = MilitaryGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                 ) {
-                    Text("START", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("START", color = colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSelectDialog = false }) {
-                    Text("CANCEL", color = SubTextColor)
+                    Text("CANCEL", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -531,7 +529,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                 onClickChip = {},
             )
         },
-        containerColor = DarkBackground,
+        containerColor = colorScheme.background,
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -543,7 +541,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
         ) {
             Text(
                 text = "OPERATION IDENTITY",
-                color = MilitaryGreen,
+                color = colorScheme.primary,
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold,
@@ -552,35 +550,37 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
             OutlinedTextField(
                 value = draftOperationId,
                 onValueChange = { draftOperationId = it },
-                label = { Text("Operation ID", color = SubTextColor) },
+                label = { Text("Operation ID", color = colorScheme.onSurfaceVariant) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MilitaryGreen,
-                    unfocusedBorderColor = SubTextColor,
-                    focusedTextColor = TextColor,
-                    unfocusedTextColor = TextColor,
-                    cursorColor = MilitaryGreen,
-                    focusedLabelColor = MilitaryGreen,
+                    focusedBorderColor = colorScheme.primary,
+                    unfocusedBorderColor = colorScheme.outline,
+                    focusedTextColor = colorScheme.onSurface,
+                    unfocusedTextColor = colorScheme.onSurface,
+                    cursorColor = colorScheme.primary,
+                    focusedLabelColor = colorScheme.primary,
+                    unfocusedLabelColor = colorScheme.onSurfaceVariant,
                 ),
             )
 
             OutlinedTextField(
                 value = draftMissionId,
                 onValueChange = { draftMissionId = it },
-                label = { Text("Mission ID", color = SubTextColor) },
+                label = { Text("Mission ID", color = colorScheme.onSurfaceVariant) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MilitaryGreen,
-                    unfocusedBorderColor = SubTextColor,
-                    focusedTextColor = TextColor,
-                    unfocusedTextColor = TextColor,
-                    cursorColor = MilitaryGreen,
-                    focusedLabelColor = MilitaryGreen,
+                    focusedBorderColor = colorScheme.primary,
+                    unfocusedBorderColor = colorScheme.outline,
+                    focusedTextColor = colorScheme.onSurface,
+                    unfocusedTextColor = colorScheme.onSurface,
+                    cursorColor = colorScheme.primary,
+                    focusedLabelColor = colorScheme.primary,
+                    unfocusedLabelColor = colorScheme.onSurfaceVariant,
                 ),
             )
 
@@ -588,7 +588,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 
             Text(
                 text = "UNIT TYPE",
-                color = MilitaryGreen,
+                color = colorScheme.primary,
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold,
@@ -618,11 +618,11 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                     onNavigateUp()
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MilitaryGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
             ) {
                 Text(
                     text = "SAVE",
-                    color = Color.White,
+                    color = colorScheme.onPrimary,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
                 )
@@ -633,7 +633,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 
             Text(
                 text = "MISSION RECORDING",
-                color = MilitaryGreen,
+                color = colorScheme.primary,
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold,
@@ -642,21 +642,22 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(BorderStroke(1.dp, SubTextColor.copy(alpha = 0.4f)), RoundedCornerShape(8.dp))
+                    .background(colorScheme.surfaceContainerLow, RoundedCornerShape(4.dp))
+                    .border(BorderStroke(1.dp, colorScheme.outlineVariant), RoundedCornerShape(4.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (isRecording) {
                     Text(
                         text = "● RECORDING IN PROGRESS ($recordedCount events)",
-                        color = Color(0xFFFF5252),
+                        color = colorScheme.error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     if (activeFileName.isNotBlank()) {
                         Text(
                             text = "Database: $activeFileName",
-                            color = TextColor,
+                            color = colorScheme.onSurface,
                             fontSize = 11.sp,
                         )
                     }
@@ -667,7 +668,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                         } else {
                             "Create a new .db file or select an existing mission file to continue recording."
                         },
-                        color = SubTextColor,
+                        color = colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
                 }
@@ -683,12 +684,12 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRecording) Color(0xFFD32F2F) else MilitaryGreen,
+                        containerColor = if (isRecording) colorScheme.error else colorScheme.primary,
                     ),
                 ) {
                     Text(
                         text = if (isRecording) "STOP MISSION & SAVE .DB" else "START MISSION",
-                        color = Color.White,
+                        color = if (isRecording) colorScheme.onError else colorScheme.onPrimary,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.5.sp,
                     )
@@ -744,6 +745,7 @@ private fun formatModifiedDate(ms: Long): String {
 
 @Composable
 private fun UnitCard(unit: UnitInfo, isSelected: Boolean, onClick: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val bitmap = remember(unit.drawableName) {
         try {
@@ -761,10 +763,17 @@ private fun UnitCard(unit: UnitInfo, isSelected: Boolean, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(80.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .then(
-                if (isSelected) Modifier.border(BorderStroke(2.dp, MilitaryGreen), RoundedCornerShape(8.dp))
-                else Modifier.border(BorderStroke(1.dp, Color(0xFF3A4A3A)), RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (isSelected) colorScheme.primary.copy(alpha = 0.12f)
+                else colorScheme.surfaceContainerLow,
+            )
+            .border(
+                BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
+                ),
+                shape = RoundedCornerShape(4.dp),
             )
             .clickable { onClick() }
             .padding(8.dp),
@@ -776,12 +785,12 @@ private fun UnitCard(unit: UnitInfo, isSelected: Boolean, onClick: () -> Unit) {
                 modifier = Modifier.size(64.dp),
             )
         } else {
-            Text(unit.code, color = MilitaryGreen, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(unit.code, color = colorScheme.primary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = unit.displayName.uppercase(),
-            color = if (isSelected) MilitaryGreen else SubTextColor,
+            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
             letterSpacing = 0.5.sp,

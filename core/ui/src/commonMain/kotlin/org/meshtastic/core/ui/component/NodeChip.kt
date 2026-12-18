@@ -16,12 +16,16 @@
  */
 package org.meshtastic.core.ui.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,10 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.ui.theme.AppTheme
 import org.meshtastic.proto.EnvironmentMetrics
@@ -44,33 +51,64 @@ import org.meshtastic.proto.User
 
 @Composable
 fun NodeChip(modifier: Modifier = Modifier, node: Node, onClick: ((Node) -> Unit)? = null) {
-    val (textColor, nodeColor) = node.colors
-    val colors = CardDefaults.cardColors(containerColor = Color(nodeColor), contentColor = Color(textColor))
+    val colorScheme = MaterialTheme.colorScheme
+    val (_, nodeColor) = node.colors
+    val accentColor = if (node.isIgnored) colorScheme.outline else Color(nodeColor)
+    val shortLabel = node.user.short_name.ifEmpty { "???" }.uppercase()
+
+    val shape = RoundedCornerShape(3.dp)
+    val colors =
+        CardDefaults.cardColors(
+            containerColor = colorScheme.surfaceContainerHigh,
+            contentColor = colorScheme.onSurface,
+        )
+    val border =
+        BorderStroke(
+            width = 1.dp,
+            color = if (onClick != null) colorScheme.outline else colorScheme.outlineVariant,
+        )
 
     val content: @Composable () -> Unit = {
-        Box(
+        Row(
             modifier =
-            Modifier.width(IntrinsicSize.Min)
-                .defaultMinSize(minWidth = 64.dp, minHeight = 28.dp)
-                .padding(horizontal = 8.dp)
-                .semantics { contentDescription = node.user.short_name.ifEmpty { "Node" } },
-            contentAlignment = Alignment.Center,
+                Modifier
+                    .defaultMinSize(minWidth = 52.dp, minHeight = 26.dp)
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .semantics { contentDescription = node.user.short_name.ifEmpty { "Node" } },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .background(accentColor, RoundedCornerShape(1.dp)),
+            )
             Text(
-                modifier = Modifier.fillMaxWidth(),
-                text = node.user.short_name.ifEmpty { "???" },
-                fontSize = MaterialTheme.typography.labelLarge.fontSize,
+                text = shortLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = colorScheme.onSurface,
                 textDecoration = TextDecoration.LineThrough.takeIf { node.isIgnored },
-                textAlign = TextAlign.Center,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 
     if (onClick == null) {
-        Card(modifier = modifier, shape = MaterialTheme.shapes.small, colors = colors) { content() }
+        Card(modifier = modifier, shape = shape, colors = colors, border = border) { content() }
     } else {
-        Card(modifier = modifier, shape = MaterialTheme.shapes.small, colors = colors, onClick = { onClick(node) }) {
+        Card(
+            modifier = modifier,
+            shape = shape,
+            colors = colors,
+            border = border,
+            onClick = { onClick(node) },
+        ) {
             content()
         }
     }

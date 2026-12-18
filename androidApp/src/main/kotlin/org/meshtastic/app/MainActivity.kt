@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         StanAuthManager.init(this)
+        StanThemeManager.init(this)
         org.meshtastic.app.gateway.MissionRecorderManager.init(this)
 
 
@@ -265,17 +266,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                // ── NORMAL APP RUNTIME (Runs perfectly if before June 14) ──
-                val theme by model.theme.collectAsStateWithLifecycle()
-                val dynamic = theme == MODE_DYNAMIC
-                val dark =
-                    when (theme) {
-                        AppCompatDelegate.MODE_NIGHT_YES -> true
-                        AppCompatDelegate.MODE_NIGHT_NO -> false
-                        else -> isSystemInDarkTheme()
-                    }
+                // ── NORMAL APP RUNTIME ──
+                val dark = StanThemeManager.isDarkTheme
+                val palette = StanThemeManager.currentPalette
 
-                // Update system bar style when theme changes
+                // Update system bar icon colors dynamically when Dark/Light mode changes
                 androidx.compose.runtime.SideEffect {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
@@ -284,7 +279,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AppCompositionLocals {
-                    AppTheme(dynamicColor = dynamic, darkTheme = dark) {
+                    AppTheme(
+                        darkTheme = dark,
+                        dynamicColor = false,
+                        colorPalette = palette,
+                    ) {
                         ReportDrawnWhen { true }
 
                         if (!StanAuthManager.isAuthenticated) {
