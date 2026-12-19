@@ -16,20 +16,25 @@
  */
 package org.meshtastic.feature.node.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,7 +71,11 @@ fun NodeStatusIcons(
     deviceType: DeviceType? = null,
     contentColor: Color = LocalContentColor.current,
 ) {
-    Row(modifier = modifier.padding(4.dp)) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (isThisNode) {
             ThisNodeStatusBadge(connectionState = connectionState, deviceType = deviceType)
         }
@@ -101,6 +110,7 @@ fun NodeStatusIcons(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThisNodeStatusBadge(connectionState: ConnectionState, deviceType: DeviceType?) {
+    val colorScheme = MaterialTheme.colorScheme
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = {
@@ -119,7 +129,18 @@ private fun ThisNodeStatusBadge(connectionState: ConnectionState, deviceType: De
         },
         state = rememberTooltipState(),
     ) {
-        ConnectionsNavIcon(connectionState = connectionState, deviceType = deviceType, modifier = Modifier.size(24.dp))
+        Surface(
+            modifier = Modifier.size(26.dp),
+            shape = RoundedCornerShape(2.dp),
+            color = colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.6f)),
+        ) {
+            ConnectionsNavIcon(
+                connectionState = connectionState,
+                deviceType = deviceType,
+                modifier = Modifier.padding(4.dp).size(18.dp),
+            )
+        }
     }
 }
 
@@ -131,16 +152,24 @@ private fun StatusBadge(
     tooltipText: StringResource,
     tint: Color = LocalContentColor.current,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(stringResource(tooltipText)) } },
         state = rememberTooltipState(),
     ) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = stringResource(contentDescription),
-            modifier = Modifier.size(24.dp),
-            tint = tint,
-        )
+        Surface(
+            modifier = Modifier.size(26.dp),
+            shape = RoundedCornerShape(2.dp),
+            color = colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        ) {
+            Icon(
+                imageVector = imageVector,
+                contentDescription = stringResource(contentDescription),
+                modifier = Modifier.padding(5.dp).size(16.dp),
+                tint = tint,
+            )
+        }
     }
 }

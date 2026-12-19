@@ -22,12 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Returns a [CornerBasedShape] for a message bubble based on its position in a sequence.
- *
- * @param cornerRadius The base corner radius for the bubble.
- * @param isSender Whether the message was sent by the local user.
- * @param hasSamePrev Whether the previous message in the list is from the same sender.
- * @param hasSameNext Whether the next message in the list is from the same sender.
+ * Returns a tight tactical [CornerBasedShape] for a dispatch log entry based on sequence position.
  */
 fun getMessageBubbleShape(
     cornerRadius: Dp,
@@ -36,23 +31,21 @@ fun getMessageBubbleShape(
     hasSameNext: Boolean = false,
 ): CornerBasedShape {
     val square = 0.dp
-    val round = cornerRadius
+    val tight = cornerRadius.coerceAtMost(3.dp)
 
     return if (isSender) {
-        // Sent messages are on the right.
         RoundedCornerShape(
-            topStart = round,
-            topEnd = if (hasSamePrev) square else round,
-            bottomStart = round,
+            topStart = tight,
+            topEnd = if (hasSamePrev) square else tight,
+            bottomStart = tight,
             bottomEnd = square,
         )
     } else {
-        // Received messages are on the left.
         RoundedCornerShape(
             topStart = square,
-            topEnd = round,
-            bottomStart = if (hasSameNext) square else round,
-            bottomEnd = round,
+            topEnd = tight,
+            bottomStart = if (hasSameNext) square else tight,
+            bottomEnd = tight,
         )
     }
 }

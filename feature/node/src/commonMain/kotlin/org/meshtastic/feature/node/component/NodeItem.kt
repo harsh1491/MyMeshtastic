@@ -18,6 +18,9 @@
 
 package org.meshtastic.feature.node.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,21 +32,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.meshtastic.core.common.util.MetricFormatter
@@ -91,8 +102,6 @@ import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Notes
 import org.meshtastic.proto.Config
 
-private const val ACTIVE_ALPHA = 0.5f
-private const val INACTIVE_ALPHA = 0.2f
 private const val GRID_COLUMNS = 3
 
 @Composable
@@ -109,53 +118,75 @@ fun NodeItem(
     deviceType: DeviceType? = null,
     isActive: Boolean = false,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val originalLongName = thatNode.user.long_name.ifEmpty { stringResource(Res.string.unknown_username) }
     val isMuted = remember(thatNode) { thatNode.isMuted }
     val isIgnored = thatNode.isIgnored
     val isFavorite = thatNode.isFavorite
 
-    val isThisNode = remember(thatNode) { thisNode?.num == thatNode.num }
+    val isThisNode = remember(thisNode?.num, thatNode.num) { thisNode != null && thisNode.num == thatNode.num }
     val system =
         remember(distanceUnits) {
             Config.DisplayConfig.DisplayUnits.fromValue(distanceUnits) ?: Config.DisplayConfig.DisplayUnits.METRIC
         }
     val distance =
-        remember(thisNode, thatNode) { thisNode?.distance(thatNode)?.takeIf { it > 0 }?.toDistanceString(system) }
-
-    var contentColor = MaterialTheme.colorScheme.onSurface
-    val cardColors =
-        if (isThisNode) {
-            thisNode?.colors?.second
-        } else {
-            thatNode.colors.second
-        }
-            ?.let {
-                val alpha = if (isActive) ACTIVE_ALPHA else INACTIVE_ALPHA
-                val containerColor = Color(it).copy(alpha = alpha)
-                contentColor = contentColorFor(containerColor)
-                CardDefaults.cardColors().copy(containerColor = containerColor, contentColor = contentColor)
-            } ?: (CardDefaults.cardColors())
-
-    val style =
-        if (thatNode.isUnknownUser) {
-            FontStyle.Italic
-        } else {
-            FontStyle.Normal
+        remember(thisNode, thatNode, system) {
+            thisNode?.distance(thatNode)?.takeIf { it > 0 }?.toDistanceString(system)
         }
 
+    val accentBarColor =
+        when {
+            isIgnored -> colorScheme.outline
+            isThisNode || isActive -> colorScheme.primary
+            else -> Color(thatNode.colors.second)
+        }
+    val containerColor =
+        when {
+            isActive -> colorScheme.surfaceContainerHigh
+            isThisNode -> colorScheme.surfaceContainer
+            else -> colorScheme.surfaceContainerLow
+        }
+    val borderColor =
+        when {
+            isActive -> colorScheme.primary
+            isThisNode -> colorScheme.primary.copy(alpha = 0.65f)
+            else -> colorScheme.outlineVariant
+        }
+    val borderWidth = if (isActive || isThisNode) 1.5.dp else 1.dp
+
+    val contentColor = if (isIgnored) colorScheme.onSurfaceVariant else colorScheme.onSurface
+    val secondaryColor = colorScheme.onSurfaceVariant
+    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val cardShape = RoundedCornerShape(4.dp)
+
+    val style = if (thatNode.isUnknownUser) FontStyle.Italic else FontStyle.Normal
     val unmessageable =
         remember(thatNode) {
-            when {
-                thatNode.user.is_unmessagable != null -> thatNode.user.is_unmessagable!!
-                else -> thatNode.user.role.isUnmessageableRole()
-            }
+            thatNode.user.is_unmessagable ?: thatNode.user.role.isUnmessageableRole()
         }
 
-    Card(modifier = modifier.fillMaxWidth(), colors = cardColors) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
+        border = BorderStroke(borderWidth, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
         Column(
             modifier =
-            Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    .drawBehind {
+                        drawRect(
+                            color = accentBarColor,
+                            topLeft = Offset.Zero,
+                            size = Size(3.dp.toPx(), size.height),
+                        )
+                    }
+                    .padding(start = 13.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NodeItemHeader(
                 thatNode = thatNode,
@@ -169,29 +200,36 @@ fun NodeItem(
                 connectionState = connectionState,
                 deviceType = deviceType,
                 contentColor = contentColor,
+                secondaryColor = secondaryColor,
             )
 
-            thatNode.nodeStatus?.let { status ->
+            thatNode.nodeStatus?.takeIf { it.isNotBlank() }?.let { status ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = MeshtasticIcons.Notes,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = contentColor.copy(alpha = 0.7f),
+                        modifier = Modifier.size(14.dp),
+                        tint = secondaryColor,
                     )
                     Text(
                         text = status,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = contentColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
             NodeBatteryPositionRow(
                 thatNode = thatNode,
@@ -200,14 +238,21 @@ fun NodeItem(
                 contentColor = contentColor,
             )
 
-            NodeSignalRow(thatNode = thatNode, isThisNode = isThisNode, contentColor = contentColor)
+            NodeSignalRow(
+                thatNode = thatNode,
+                isThisNode = isThisNode,
+                contentColor = secondaryColor,
+            )
 
-            val sensorItems = gatherSensors(thatNode, tempInFahrenheit, contentColor)
+            val sensorItems = gatherSensors(thatNode, tempInFahrenheit, secondaryColor)
             if (sensorItems.isNotEmpty()) {
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
                 MetricsGrid(sensorItems)
             }
 
-            NodeItemFooter(thatNode = thatNode, contentColor = contentColor)
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+
+            NodeItemFooter(thatNode = thatNode, contentColor = secondaryColor)
         }
     }
 }
@@ -374,7 +419,7 @@ private fun MetricsGrid(items: List<@Composable () -> Unit>) {
         modifier = Modifier.fillMaxWidth(),
         maxItemsInEachRow = GRID_COLUMNS,
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val remainder = items.size % GRID_COLUMNS
         items.forEach { item -> Box(Modifier.weight(1f)) { item() } }
@@ -397,11 +442,14 @@ private fun NodeItemHeader(
     connectionState: ConnectionState,
     deviceType: DeviceType?,
     contentColor: Color,
+    secondaryColor: Color,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         NodeChip(node = thatNode)
 
@@ -409,30 +457,44 @@ private fun NodeItemHeader(
             hasPKC = thatNode.hasPKC,
             mismatchKey = thatNode.mismatchKey,
             publicKey = thatNode.user.public_key,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(20.dp),
         )
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     text = longName,
-                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontStyle = style),
+                    style = MaterialTheme.typography.titleMedium.copy(fontStyle = style),
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
                     textDecoration = TextDecoration.LineThrough.takeIf { isIgnored },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 TransportIcon(
                     transport = thatNode.lastTransport,
                     viaMqtt = thatNode.viaMqtt,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
-            LastHeardInfo(lastHeard = thatNode.lastHeard, showLabel = false, contentColor = contentColor)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isThisNode) {
+                    RosterTag(label = "HOST", color = colorScheme.primary)
+                }
+                if (isIgnored) {
+                    RosterTag(label = "IGN", color = colorScheme.error)
+                }
+                LastHeardInfo(lastHeard = thatNode.lastHeard, showLabel = false, contentColor = secondaryColor)
+            }
         }
 
         NodeStatusIcons(
@@ -442,9 +504,27 @@ private fun NodeItemHeader(
             isUnmessageable = isUnmessageable,
             connectionState = connectionState,
             deviceType = deviceType,
-            contentColor = contentColor,
+            contentColor = secondaryColor,
         )
     }
+}
+
+@Composable
+private fun RosterTag(label: String, color: Color) {
+    val shape = RoundedCornerShape(2.dp)
+    Text(
+        text = label,
+        color = color,
+        fontSize = 9.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+        modifier =
+            Modifier
+                .background(color.copy(alpha = 0.12f), shape)
+                .border(BorderStroke(1.dp, color.copy(alpha = 0.65f)), shape)
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

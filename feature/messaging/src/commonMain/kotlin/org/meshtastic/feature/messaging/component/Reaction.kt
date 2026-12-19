@@ -19,6 +19,7 @@ package org.meshtastic.feature.messaging.component
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,43 +89,38 @@ internal fun ReactionItem(
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val isSending = status == MessageStatus.QUEUED || status == MessageStatus.ENROUTE
     val isError = status == MessageStatus.ERROR
+    val tagShape = RoundedCornerShape(2.dp)
 
     Surface(
         modifier =
-        modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .then(if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier),
-        color =
-        when {
-            isError -> MaterialTheme.colorScheme.errorContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        },
-        shape = if (emojiCount > 1) MaterialTheme.shapes.small else CircleShape,
+            modifier
+                .clip(tagShape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .then(if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier),
+        color = if (isError) colorScheme.errorContainer else colorScheme.surfaceContainerHigh,
+        shape = tagShape,
         border =
-        BorderStroke(
-            width = 1.dp,
-            color =
-            if (isError) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-            },
-        ),
+            BorderStroke(
+                width = 1.dp,
+                color = if (isError) colorScheme.error else colorScheme.outlineVariant,
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(text = emoji, fontSize = 14.sp)
+            Text(text = emoji, fontSize = 13.sp)
             if (emojiCount > 1) {
                 Text(
                     text = emojiCount.toString(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -145,11 +142,11 @@ internal fun ReactionRow(
         LazyRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(emojiGroups.entries.toList(), key = { it.key }) { entry ->
                 val emoji = entry.key
-                val reactions = entry.value
-                val localReaction = reactions.find { it.user.id == DataPacket.ID_LOCAL || it.user.id == myId }
+                val grouped = entry.value
+                val localReaction = grouped.find { it.user.id == DataPacket.ID_LOCAL || it.user.id == myId }
                 ReactionItem(
                     emoji = emoji,
-                    emojiCount = reactions.size,
+                    emojiCount = grouped.size,
                     status = localReaction?.status ?: MessageStatus.RECEIVED,
                     onClick = { onSendReaction(emoji) },
                     onLongClick = onShowReactions,
@@ -162,6 +159,7 @@ internal fun ReactionRow(
 
 @Composable
 internal fun AddReactionButton(modifier: Modifier = Modifier, onSendReaction: (String) -> Unit = {}) {
+    val colorScheme = MaterialTheme.colorScheme
     var showEmojiPickerDialog by remember { mutableStateOf(false) }
     if (showEmojiPickerDialog) {
         EmojiPickerDialog(
@@ -174,16 +172,16 @@ internal fun AddReactionButton(modifier: Modifier = Modifier, onSendReaction: (S
     }
     Surface(
         onClick = { showEmojiPickerDialog = true },
-        modifier = modifier.size(28.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
+        modifier = modifier.size(26.dp),
+        color = colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(2.dp),
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
     ) {
         Icon(
             imageVector = MeshtasticIcons.AddReaction,
             contentDescription = stringResource(Res.string.react),
-            modifier = Modifier.padding(6.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(5.dp),
+            tint = colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -199,7 +197,10 @@ internal fun ReactionDialog(
 ) = ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val groupedEmojis = reactions.groupBy { it.emoji }
     var selectedEmoji by remember { mutableStateOf<String?>(null) }
     val filteredReactions = selectedEmoji?.let { groupedEmojis[it] ?: emptyList() } ?: reactions
@@ -232,37 +233,46 @@ internal fun ReactionDialog(
         )
     }
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+    ) {
         items(groupedEmojis.entries.toList(), key = { it.key }) { entry ->
             val emoji = entry.key
-            val reactions = entry.value
-            val localReaction = reactions.find { it.user.id == DataPacket.ID_LOCAL || it.user.id == myId }
+            val grouped = entry.value
+            val localReaction = grouped.find { it.user.id == DataPacket.ID_LOCAL || it.user.id == myId }
             val isSending =
                 localReaction?.status == MessageStatus.QUEUED || localReaction?.status == MessageStatus.ENROUTE
+            val isSelected = selectedEmoji == emoji
+            val chipShape = RoundedCornerShape(2.dp)
             Text(
-                text = "$emoji${reactions.size}",
+                text = "$emoji ${grouped.size}",
                 modifier =
-                Modifier.clip(CircleShape)
-                    .background(
-                        if (selectedEmoji == emoji) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            Color.Transparent
-                        },
-                    )
-                    .then(if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier)
-                    .padding(8.dp)
-                    .clickable { selectedEmoji = if (selectedEmoji == emoji) null else emoji },
-                style = MaterialTheme.typography.bodyMedium,
+                    Modifier
+                        .clip(chipShape)
+                        .background(
+                            if (isSelected) colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
+                            shape = chipShape,
+                        )
+                        .then(if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier)
+                        .clickable { selectedEmoji = if (isSelected) null else emoji }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = if (isSelected) colorScheme.primary else colorScheme.onSurface,
             )
         }
     }
 
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = colorScheme.outlineVariant)
 
     LazyColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(filteredReactions, key = { reaction -> "${reaction.user.id}:${reaction.emoji}" }) { reaction ->
-            Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,7 +285,11 @@ internal fun ReactionDialog(
                         } else {
                             reaction.user.long_name
                         }
-                    Text(text = displayName, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colorScheme.onSurface,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isLocal) {
                             MessageStatusButton(
@@ -288,7 +302,7 @@ internal fun ReactionDialog(
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 0.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -308,18 +322,26 @@ internal fun ReactionDialog(
                                     imageVector = MeshtasticIcons.HopCount,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    tint = colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = reaction.hopsAway.toString(),
+                                    text = "H:${reaction.hopsAway}",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    Text(text = getShortDateTime(reaction.timestamp), style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = getShortDateTime(reaction.timestamp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = colorScheme.onSurfaceVariant,
+                    )
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         }
     }
