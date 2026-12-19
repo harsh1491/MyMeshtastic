@@ -22,10 +22,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,19 +39,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme.colorScheme
@@ -57,9 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,11 +65,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,11 +92,14 @@ import org.meshtastic.core.resources.disconnected
 import org.meshtastic.core.ui.navigation.icon
 import org.meshtastic.core.ui.viewmodel.UIViewModel
 
+private val COMPACT_DOCK_BREAKPOINT = 600.dp
+
 /**
- * Custom adaptive tactical navigation shell replacing Material 3's rounded pill bar/rail.
+ * Unified bottom tactical navigation shell replacing Material 3's pill bar and tablet side rail.
+ * Uses a compact centered inline dock on wide screens (>= 600.dp) and a stacked bar on narrow screens.
  * Preserves [MultiBackstack] tab histories, tooltips, unread badge, and connection activity indicator.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MeshtasticNavigationSuite(
     multiBackstack: MultiBackstack,
@@ -108,12 +111,11 @@ fun MeshtasticNavigationSuite(
     val unreadMessageCount by uiViewModel.unreadMessageCount.collectAsStateWithLifecycle()
     val selectedDevice by uiViewModel.currentDeviceAddressFlow.collectAsStateWithLifecycle()
 
-    val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val currentTabRoute = multiBackstack.currentTabRoute
     val topLevelDestination = TopLevelDestination.fromNavKey(currentTabRoute)
 
-    val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo).coerceNavigationType()
-    val useRail = layoutType == NavigationSuiteType.NavigationRail
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val showBottomBar = !isImeVisible
 
     val orderedDestinations =
         remember {
@@ -129,67 +131,173 @@ fun MeshtasticNavigationSuite(
                     TopLevelDestination.entries.filterNot { it in preferred }
         }
 
-    if (useRail) {
-        Row(
-            modifier = modifier.fillMaxSize().background(colorScheme.background),
-        ) {
-            TacticalNavigationRail(
-                destinations = orderedDestinations,
-                topLevelDestination = topLevelDestination,
-                connectionState = connectionState,
-                unreadMessageCount = unreadMessageCount,
-                selectedDevice = selectedDevice,
-                uiViewModel = uiViewModel,
-                onSelect = { destination ->
-                    handleNavigation(destination, topLevelDestination, multiBackstack, uiViewModel)
-                },
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(colorScheme.outlineVariant),
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .consumeWindowInsets(WindowInsets.systemBars.only(WindowInsetsSides.Start)),
-            ) {
-                content()
-            }
-        }
-    } else {
-        Column(
-            modifier = modifier.fillMaxSize().background(colorScheme.background),
-        ) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().background(colorScheme.background),
+    ) {
+        val useCompactDock = maxWidth >= COMPACT_DOCK_BREAKPOINT
+        val tabCount = orderedDestinations.size.coerceAtLeast(1)
+        val dockTabWidth = ((maxWidth - 36.dp) / tabCount).coerceIn(96.dp, 124.dp)
+
+        Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+                        .then(
+                            if (showBottomBar) {
+                                Modifier.consumeWindowInsets(
+                                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
             ) {
                 content()
             }
-            HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
-            TacticalBottomBar(
-                destinations = orderedDestinations,
-                topLevelDestination = topLevelDestination,
-                connectionState = connectionState,
-                unreadMessageCount = unreadMessageCount,
-                selectedDevice = selectedDevice,
-                uiViewModel = uiViewModel,
-                onSelect = { destination ->
-                    handleNavigation(destination, topLevelDestination, multiBackstack, uiViewModel)
-                },
-            )
+
+            if (showBottomBar) {
+                HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
+                if (useCompactDock) {
+                    TacticalCenteredDockBar(
+                        destinations = orderedDestinations,
+                        topLevelDestination = topLevelDestination,
+                        tabWidth = dockTabWidth,
+                        connectionState = connectionState,
+                        unreadMessageCount = unreadMessageCount,
+                        selectedDevice = selectedDevice,
+                        uiViewModel = uiViewModel,
+                        onSelect = { destination ->
+                            handleNavigation(destination, topLevelDestination, multiBackstack, uiViewModel)
+                        },
+                    )
+                } else {
+                    TacticalBottomBar(
+                        destinations = orderedDestinations,
+                        topLevelDestination = topLevelDestination,
+                        connectionState = connectionState,
+                        unreadMessageCount = unreadMessageCount,
+                        selectedDevice = selectedDevice,
+                        uiViewModel = uiViewModel,
+                        onSelect = { destination ->
+                            handleNavigation(destination, topLevelDestination, multiBackstack, uiViewModel)
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * Wide-screen taskbar containing a compact, bordered centered dock with inline icon + label tabs.
+ */
+@Composable
+private fun TacticalCenteredDockBar(
+    destinations: List<TopLevelDestination>,
+    topLevelDestination: TopLevelDestination?,
+    tabWidth: Dp,
+    connectionState: ConnectionState,
+    unreadMessageCount: Int,
+    selectedDevice: String?,
+    uiViewModel: UIViewModel,
+    onSelect: (TopLevelDestination) -> Unit,
+) {
+    val dockShape = RoundedCornerShape(3.dp)
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(colorScheme.surfaceContainerLow)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .height(44.dp)
+                    .clip(dockShape)
+                    .background(colorScheme.surfaceContainer)
+                    .border(BorderStroke(1.dp, colorScheme.outlineVariant), dockShape),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            destinations.forEachIndexed { index, destination ->
+                if (index > 0) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                    )
+                }
+
+                val isSelected = destination == topLevelDestination
+                Box(
+                    modifier =
+                        Modifier
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .background(
+                                if (isSelected) colorScheme.primary.copy(alpha = 0.14f)
+                                else Color.Transparent,
+                            )
+                            .clickable(role = Role.Tab) { onSelect(destination) },
+                ) {
+                    if (isSelected) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .background(colorScheme.primary),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NavigationIconContent(
+                            destination = destination,
+                            isSelected = isSelected,
+                            connectionState = connectionState,
+                            unreadMessageCount = unreadMessageCount,
+                            selectedDevice = selectedDevice,
+                            uiViewModel = uiViewModel,
+                            iconSize = 19.dp,
+                            showBadgeOnIcon = false,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = destination.tacticalLabel(),
+                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            letterSpacing = 0.9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (destination == TopLevelDestination.Conversations && unreadMessageCount > 0) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            UnreadCountBadge(unreadMessageCount = unreadMessageCount)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Narrow-screen full-width bottom bar with stacked icon + label tabs.
+ */
 @Composable
 private fun TacticalBottomBar(
     destinations: List<TopLevelDestination>,
@@ -243,81 +351,8 @@ private fun TacticalBottomBar(
                         unreadMessageCount = unreadMessageCount,
                         selectedDevice = selectedDevice,
                         uiViewModel = uiViewModel,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = destination.tacticalLabel(),
-                        color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TacticalNavigationRail(
-    destinations: List<TopLevelDestination>,
-    topLevelDestination: TopLevelDestination?,
-    connectionState: ConnectionState,
-    unreadMessageCount: Int,
-    selectedDevice: String?,
-    uiViewModel: UIViewModel,
-    onSelect: (TopLevelDestination) -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxHeight()
-                .width(72.dp)
-                .background(colorScheme.surfaceContainerLow)
-                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        destinations.forEach { destination ->
-            val isSelected = destination == topLevelDestination
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .background(
-                            if (isSelected) colorScheme.primary.copy(alpha = 0.12f)
-                            else Color.Transparent,
-                        )
-                        .clickable(role = Role.Tab) { onSelect(destination) },
-            ) {
-                if (isSelected) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .align(Alignment.CenterStart)
-                                .width(3.dp)
-                                .fillMaxHeight()
-                                .background(colorScheme.primary),
-                    )
-                }
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    NavigationIconContent(
-                        destination = destination,
-                        isSelected = isSelected,
-                        connectionState = connectionState,
-                        unreadMessageCount = unreadMessageCount,
-                        selectedDevice = selectedDevice,
-                        uiViewModel = uiViewModel,
+                        iconSize = 22.dp,
+                        showBadgeOnIcon = true,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -343,15 +378,6 @@ private fun TopLevelDestination.tacticalLabel(): String = when (this) {
     TopLevelDestination.Nodes -> "UNITS"
     TopLevelDestination.Conversations -> "COMMS"
     TopLevelDestination.Settings -> "CONFIG"
-}
-
-/**
- * Caps [NavigationSuiteType] so that expanded/extra-large widths still use a NavigationRail instead of promoting to a
- * permanent NavigationDrawer.
- */
-private fun NavigationSuiteType.coerceNavigationType(): NavigationSuiteType = when (this) {
-    NavigationSuiteType.NavigationDrawer -> NavigationSuiteType.NavigationRail
-    else -> this
 }
 
 private fun handleNavigation(
@@ -402,6 +428,8 @@ private fun NavigationIconContent(
     unreadMessageCount: Int,
     selectedDevice: String?,
     uiViewModel: UIViewModel,
+    iconSize: Dp,
+    showBadgeOnIcon: Boolean,
 ) {
     val isConnectionsRoute = destination == TopLevelDestination.Connections
 
@@ -426,7 +454,7 @@ private fun NavigationIconContent(
         state = rememberTooltipState(),
     ) {
         Box(
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(iconSize + 2.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (isConnectionsRoute) {
@@ -438,7 +466,7 @@ private fun NavigationIconContent(
             } else {
                 BadgedBox(
                     badge = {
-                        if (destination == TopLevelDestination.Conversations) {
+                        if (showBadgeOnIcon && destination == TopLevelDestination.Conversations) {
                             var lastNonZeroCount by remember { mutableIntStateOf(unreadMessageCount) }
                             if (unreadMessageCount > 0) {
                                 lastNonZeroCount = unreadMessageCount
@@ -448,22 +476,7 @@ private fun NavigationIconContent(
                                 enter = scaleIn() + fadeIn(),
                                 exit = scaleOut() + fadeOut(),
                             ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .background(colorScheme.error, RoundedCornerShape(2.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = if (lastNonZeroCount > 99) "99+" else lastNonZeroCount.toString(),
-                                        color = colorScheme.onError,
-                                        fontSize = 9.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                    )
-                                }
+                                UnreadCountBadge(unreadMessageCount = lastNonZeroCount)
                             }
                         }
                     },
@@ -473,11 +486,31 @@ private fun NavigationIconContent(
                             imageVector = vectorResource(destination.icon),
                             contentDescription = stringResource(destination.label),
                             tint = if (isSelectedState) colorScheme.primary else colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(iconSize),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UnreadCountBadge(unreadMessageCount: Int) {
+    Box(
+        modifier =
+            Modifier
+                .background(colorScheme.error, RoundedCornerShape(2.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (unreadMessageCount > 99) "99+" else unreadMessageCount.toString(),
+            color = colorScheme.onError,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
