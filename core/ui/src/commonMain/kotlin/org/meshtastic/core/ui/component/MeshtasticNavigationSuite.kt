@@ -97,7 +97,7 @@ private val COMPACT_DOCK_BREAKPOINT = 600.dp
 /**
  * Unified bottom tactical navigation shell replacing Material 3's pill bar and tablet side rail.
  * Uses a compact centered inline dock on wide screens (>= 600.dp) and a stacked bar on narrow screens.
- * Preserves [MultiBackstack] tab histories, tooltips, unread badge, and connection activity indicator.
+ * Optional [trailingTabContent] renders to the right of the last tab (e.g., mission recorder control).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +105,7 @@ fun MeshtasticNavigationSuite(
     multiBackstack: MultiBackstack,
     uiViewModel: UIViewModel,
     modifier: Modifier = Modifier,
+    trailingTabContent: (@Composable (isCompactDock: Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val connectionState by uiViewModel.connectionState.collectAsStateWithLifecycle()
@@ -116,6 +117,7 @@ fun MeshtasticNavigationSuite(
 
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val showBottomBar = !isImeVisible
+    val hasTrailingAction = trailingTabContent != null
 
     val orderedDestinations =
         remember {
@@ -136,7 +138,15 @@ fun MeshtasticNavigationSuite(
     ) {
         val useCompactDock = maxWidth >= COMPACT_DOCK_BREAKPOINT
         val tabCount = orderedDestinations.size.coerceAtLeast(1)
-        val dockTabWidth = ((maxWidth - 36.dp) / tabCount).coerceIn(96.dp, 124.dp)
+        val trailingSlotWidth =
+            if (hasTrailingAction) {
+                if (maxWidth >= 760.dp) 136.dp else 112.dp
+            } else {
+                0.dp
+            }
+        val separatorAllowance = if (hasTrailingAction) 6.dp else 5.dp
+        val availableForTabs = (maxWidth - 28.dp - separatorAllowance - trailingSlotWidth).coerceAtLeast(0.dp)
+        val dockTabWidth = (availableForTabs / tabCount).coerceIn(72.dp, 120.dp)
 
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -164,6 +174,8 @@ fun MeshtasticNavigationSuite(
                         destinations = orderedDestinations,
                         topLevelDestination = topLevelDestination,
                         tabWidth = dockTabWidth,
+                        trailingSlotWidth = trailingSlotWidth,
+                        trailingTabContent = trailingTabContent,
                         connectionState = connectionState,
                         unreadMessageCount = unreadMessageCount,
                         selectedDevice = selectedDevice,
@@ -176,6 +188,7 @@ fun MeshtasticNavigationSuite(
                     TacticalBottomBar(
                         destinations = orderedDestinations,
                         topLevelDestination = topLevelDestination,
+                        trailingTabContent = trailingTabContent,
                         connectionState = connectionState,
                         unreadMessageCount = unreadMessageCount,
                         selectedDevice = selectedDevice,
@@ -190,14 +203,13 @@ fun MeshtasticNavigationSuite(
     }
 }
 
-/**
- * Wide-screen taskbar containing a compact, bordered centered dock with inline icon + label tabs.
- */
 @Composable
 private fun TacticalCenteredDockBar(
     destinations: List<TopLevelDestination>,
     topLevelDestination: TopLevelDestination?,
     tabWidth: Dp,
+    trailingSlotWidth: Dp,
+    trailingTabContent: (@Composable (isCompactDock: Boolean) -> Unit)?,
     connectionState: ConnectionState,
     unreadMessageCount: Int,
     selectedDevice: String?,
@@ -258,7 +270,7 @@ private fun TacticalCenteredDockBar(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -269,39 +281,56 @@ private fun TacticalCenteredDockBar(
                             unreadMessageCount = unreadMessageCount,
                             selectedDevice = selectedDevice,
                             uiViewModel = uiViewModel,
-                            iconSize = 19.dp,
+                            iconSize = 18.dp,
                             showBadgeOnIcon = false,
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = destination.tacticalLabel(),
                             color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.9.sp,
+                            letterSpacing = 0.7.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (destination == TopLevelDestination.Conversations && unreadMessageCount > 0) {
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             UnreadCountBadge(unreadMessageCount = unreadMessageCount)
                         }
                     }
+                }
+            }
+
+            if (trailingTabContent != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(colorScheme.outlineVariant),
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .width(trailingSlotWidth)
+                            .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    trailingTabContent(true)
                 }
             }
         }
     }
 }
 
-/**
- * Narrow-screen full-width bottom bar with stacked icon + label tabs.
- */
 @Composable
 private fun TacticalBottomBar(
     destinations: List<TopLevelDestination>,
     topLevelDestination: TopLevelDestination?,
+    trailingTabContent: (@Composable (isCompactDock: Boolean) -> Unit)?,
     connectionState: ConnectionState,
     unreadMessageCount: Int,
     selectedDevice: String?,
@@ -361,11 +390,30 @@ private fun TacticalBottomBar(
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.7.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+
+        if (trailingTabContent != null) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(1.dp)
+                        .height(36.dp)
+                        .background(colorScheme.outlineVariant),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .height(60.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                trailingTabContent(false)
             }
         }
     }

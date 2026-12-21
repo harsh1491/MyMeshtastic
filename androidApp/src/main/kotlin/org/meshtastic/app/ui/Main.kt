@@ -73,6 +73,9 @@ fun MainScreen() {
             multiBackstack = multiBackstack,
             uiViewModel = viewModel,
             modifier = Modifier.fillMaxSize(),
+            trailingTabContent = { isCompactDock ->
+                MissionRecorderNavAction(isCompactDock = isCompactDock)
+            },
         ) {
             val provider =
                 entryProvider<NavKey> {
