@@ -16,6 +16,8 @@
  */
 package org.meshtastic.app.map
 
+import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -30,19 +32,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.modules.OfflineTileProvider
+import org.osmdroid.tileprovider.tilesource.FileBasedTileSource
 import org.osmdroid.tileprovider.tilesource.ITileSource
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.util.SimpleRegisterReceiver
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
-
-import android.os.Environment
-import org.osmdroid.tileprovider.MapTileProviderBasic
-import org.osmdroid.tileprovider.tilesource.FileBasedTileSource
-import org.osmdroid.tileprovider.modules.OfflineTileProvider
-import org.osmdroid.tileprovider.util.SimpleRegisterReceiver
-import java.io.File
 
 private const val MIN_ZOOM_LEVEL = 1.5
 private const val MAX_ZOOM_LEVEL = 20.0
@@ -80,15 +78,15 @@ internal fun rememberMapViewWithLifecycle(
 ): MapView {
     var savedZoom by rememberSaveable { mutableDoubleStateOf(zoomLevel) }
     var savedCenter by
-        rememberSaveable(
-            stateSaver =
+    rememberSaveable(
+        stateSaver =
             Saver(
                 save = { mapOf("latitude" to it.latitude, "longitude" to it.longitude) },
-                restore = { GeoPoint(it["latitude"] ?: 0.0, it["longitude"] ?: .0) },
+                restore = { GeoPoint(it["latitude"] ?: 0.0, it["longitude"] ?: 0.0) },
             ),
-        ) {
-            mutableStateOf(mapCenter)
-        }
+    ) {
+        mutableStateOf(mapCenter)
+    }
 
     val context = LocalContext.current
     val mapView = remember {
@@ -98,27 +96,34 @@ internal fun rememberMapViewWithLifecycle(
             // Required to get online tiles
             Configuration.getInstance().userAgentValue = applicationId
 
-            // Offline MBTiles support — place your file at:
-            // Internal Storage/offline_maps/india.mbtiles
-            val mbtilesFile = File(
-                Environment.getExternalStorageDirectory(),
-                "offline_maps/india.mbtiles"
-            )
-            if (mbtilesFile.exists()) {
-                val offlineProvider = OfflineTileProvider(
-                    SimpleRegisterReceiver(context),
-                    arrayOf(mbtilesFile)
-                )
-                tileProvider = offlineProvider
-                val src = offlineProvider.getTileSource()?.name() ?: "mbtiles"
-                setTileSource(FileBasedTileSource.getSource(src))
-            } else {
+            val mbtilesLookup = resolveOfflineMapFile(context, "india.mbtiles", OfflineMapSource.AUTO)
+            val mbtilesFile = mbtilesLookup.file
+            var offlineApplied = false
+
+            if (mbtilesFile != null) {
+                offlineApplied = runCatching {
+                    val offlineProvider = OfflineTileProvider(
+                        SimpleRegisterReceiver(context),
+                        arrayOf(mbtilesFile),
+                    )
+                    tileProvider = offlineProvider
+                    val src = offlineProvider.getTileSource()?.name() ?: "mbtiles"
+                    setTileSource(FileBasedTileSource.getSource(src))
+                }.onFailure { e ->
+                    Log.w("MapViewLifecycle", "Offline MBTiles load failed, falling back: ${e.message}")
+                }.isSuccess
+            }
+
+            if (!offlineApplied) {
                 setTileSource(tileSource)
             }
+
             isVerticalMapRepetitionEnabled = false // disables map repetition
             setMultiTouchControls(true)
-            val bounds = overlayManager.tilesOverlay.bounds // bounds scrollable map
-            setScrollableAreaLimitLatitude(bounds.actualNorth, bounds.actualSouth, 0)
+            runCatching {
+                val bounds = overlayManager.tilesOverlay.bounds // bounds scrollable map
+                setScrollableAreaLimitLatitude(bounds.actualNorth, bounds.actualSouth, 0)
+            }
             // scales the map tiles to the display density of the screen
             isTilesScaledToDpi = true
             // sets the minimum zoom level (the furthest out you can zoom)

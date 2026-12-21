@@ -1,43 +1,62 @@
 package org.meshtastic.app.map
 
 import android.annotation.SuppressLint
-import android.os.Environment
+import android.content.Context
+import android.view.Gravity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.annotation.Single
 import org.maplibre.android.MapLibre
@@ -52,21 +71,6 @@ import org.maplibre.android.maps.Style
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.MyLocation
 import org.meshtastic.core.ui.util.MapViewProvider
-import java.io.File
-
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
-
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-
-import androidx.compose.foundation.clickable
-
-import androidx.compose.material3.OutlinedTextField
-
-import android.location.LocationManager
-import android.content.Context
 
 enum class MapInteractionMode { NONE, DRAW_ZONE, DELETE_ZONE }
 enum class OnlineLayerType { STREET, SATELLITE, TERRAIN, HYBRID }
@@ -154,20 +158,6 @@ private fun getOnlineStyleJson(layer: OnlineLayerType): String {
     }
 }
 
-// ── PUT isValidMbTiles HERE (TOP LEVEL) ──
-private fun isValidMbTiles(file: File?): Boolean {
-    if (file == null || !file.exists() || file.length() < 100) return false
-    return try {
-        file.inputStream().use { stream ->
-            val header = ByteArray(16)
-            val bytesRead = stream.read(header)
-            bytesRead == 16 && String(header, Charsets.US_ASCII).startsWith("SQLite format 3")
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
-
 @Single
 class FdroidMapViewProvider : MapViewProvider {
     @Composable
@@ -182,8 +172,6 @@ class FdroidMapViewProvider : MapViewProvider {
 
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-
-        // ── ADD THIS LINE: Instantiates the asynchronous interface worker thread scope ──
         val coroutineScope = rememberCoroutineScope()
 
         MapLibre.getInstance(context)
@@ -206,36 +194,37 @@ class FdroidMapViewProvider : MapViewProvider {
         var isDrawingZone by remember { mutableStateOf(false) }
         var zoneTouchHandler by remember { mutableStateOf<ZoneTouchHandler?>(null) }
 
-        // Add these for the Quick Message feature:
+        // Quick Message & action menu state
         var selectedRemoteNodeId by remember { mutableStateOf<String?>(null) }
         var selectedRemoteNodeName by remember { mutableStateOf("") }
         var quickMessageText by remember { mutableStateOf("") }
-
         var showActionMenu by remember { mutableStateOf(false) }
-
         var isInterrogationDialog by remember { mutableStateOf(false) }
-
         var showKillConfirmDialog by remember { mutableStateOf(false) }
 
-        // ── Memory for entry/exit detection ──
+        // Memory for entry/exit detection
         val previousZonePresence = remember { mutableMapOf<String, Set<String>>() }
         var isFirstZoneCheck by remember { mutableStateOf(true) }
 
         val zones by zoneViewModel.zones.collectAsStateWithLifecycle()
         val nodes by mapViewModel.nodes.collectAsStateWithLifecycle()
-        val liveDroneTarget by mapViewModel.droneTarget.collectAsStateWithLifecycle() // <-- ADD THIS LINE
-
-        val liveRfThreat by mapViewModel.rfThreatZone.collectAsStateWithLifecycle() // <-- ADD THIS
+        val liveDroneTarget by mapViewModel.droneTarget.collectAsStateWithLifecycle()
+        val liveRfThreat by mapViewModel.rfThreatZone.collectAsStateWithLifecycle()
 
         var useOfflineMap by rememberSaveable { mutableStateOf(true) }
         var onlineLayer by rememberSaveable { mutableStateOf(OnlineLayerType.SATELLITE) }
-        var offlineLayerIsSatellite by rememberSaveable { mutableStateOf(false) }
+        // Default to Satellite view when offline map opens
+        var offlineLayerIsSatellite by rememberSaveable { mutableStateOf(true) }
         var showLayerPicker by remember { mutableStateOf(false) }
 
-        // ── Update zones ──
-        // ── Update zones and dynamically count units inside them ──
-        // ── Update zones and dynamically count units inside them ──
-        // ── Update zones and dynamically track unit entries/exits ──
+        var showFolderAccessPrompt by remember { mutableStateOf(false) }
+        var lastLoadedFilePath by remember { mutableStateOf<String?>(null) }
+        var lastAllFilesAccess by remember { mutableStateOf(hasAllFilesAccess()) }
+        var storageAccessRevision by remember { mutableIntStateOf(0) }
+
+        val currentUseOfflineMap by rememberUpdatedState(useOfflineMap)
+        val currentLastLoadedPath by rememberUpdatedState(lastLoadedFilePath)
+
         // 1. Draw zone circles ONLY when zones list or map style changes
         LaunchedEffect(zones, styleLoaded, mapLibreMap) {
             if (!styleLoaded) return@LaunchedEffect
@@ -319,7 +308,7 @@ class FdroidMapViewProvider : MapViewProvider {
             if (!styleLoaded) return@LaunchedEffect
             val map = mapLibreMap ?: return@LaunchedEffect
 
-            kotlinx.coroutines.delay(1000)
+            delay(1000)
 
             val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum
             if (myNodeNum != null) {
@@ -330,7 +319,6 @@ class FdroidMapViewProvider : MapViewProvider {
             val TIMEOUT_SECONDS = 120
             val currentTimeSecs = System.currentTimeMillis() / 1000
 
-            // Include all remote nodes with valid GPS; mark stale if silent > 120s
             nodes.filter { node ->
                 node.validPosition != null && node.num != myNodeNum
             }.forEach { node ->
@@ -352,7 +340,6 @@ class FdroidMapViewProvider : MapViewProvider {
                 )
             }
 
-            // Add MY node (always active / never stale)
             if (myNodeNum != null) {
                 val myNode = nodes.firstOrNull { it.num == myNodeNum }
                 val myLoraLocation = if (myNode?.validPosition != null) {
@@ -466,7 +453,7 @@ class FdroidMapViewProvider : MapViewProvider {
                 )
             }
 
-            kotlinx.coroutines.delay(500)
+            delay(500)
             val freshLoc = requestFreshLocation(context)
             if (freshLoc != null && myNodeNum != null) {
                 val map = mapLibreMap ?: return@LaunchedEffect
@@ -485,10 +472,8 @@ class FdroidMapViewProvider : MapViewProvider {
         LaunchedEffect(styleLoaded) {
             if (styleLoaded && !hasMovedToLocation) {
                 val map = mapLibreMap ?: return@LaunchedEffect
-                // Wait a moment for location component to get a fix
-                kotlinx.coroutines.delay(1000)
+                delay(1000)
 
-                // THIS MUST BE HERE — sets myNodeId in BattlefieldViewModel
                 val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum
                 if (myNodeNum != null) {
                     battlefieldVm.setMyNodeId(myNodeNum.toString())
@@ -516,12 +501,20 @@ class FdroidMapViewProvider : MapViewProvider {
 
         val mapView = remember { MapView(context) }
 
-        // ── Lifecycle + save camera on pause ──
+        // ── Lifecycle + save camera on pause + re-check folder permission on resume ──
         DisposableEffect(lifecycle) {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> mapView.onStart()
-                    Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                    Lifecycle.Event.ON_RESUME -> {
+                        mapView.onResume()
+                        val accessNow = hasAllFilesAccess()
+                        if (accessNow) showFolderAccessPrompt = false
+                        if (accessNow != lastAllFilesAccess || (currentUseOfflineMap && currentLastLoadedPath == null)) {
+                            lastAllFilesAccess = accessNow
+                            storageAccessRevision++
+                        }
+                    }
                     Lifecycle.Event.ON_PAUSE -> {
                         mapLibreMap?.cameraPosition?.let { pos ->
                             savedLat = pos.target?.latitude
@@ -538,144 +531,142 @@ class FdroidMapViewProvider : MapViewProvider {
             lifecycle.addObserver(observer)
             onDispose {
                 lifecycle.removeObserver(observer)
-                // ── ADD THIS LINE: Wipes out the drone sticky note state on screen exit ──
                 mapViewModel.clearDroneTarget()
             }
         }
 
-        // Reload map style when user switches between offline/online
-        // ✅ REPLACEMENT:
-        LaunchedEffect(useOfflineMap, onlineLayer, offlineLayerIsSatellite) {
+        // Single style-loading path (runs once MapLibre is ready, and whenever mode/layer/source changes)
+        // Always checks normal File Manager folders first, then package folder automatically
+        LaunchedEffect(mapLibreMap, useOfflineMap, onlineLayer, offlineLayerIsSatellite, storageAccessRevision) {
             val map = mapLibreMap ?: return@LaunchedEffect
-            val mbtilesFile = listOf(
-                File(context.getExternalFilesDir(null), "india.mbtiles"),
-                File(Environment.getExternalStorageDirectory(), "offline_maps/india.mbtiles"),
-                File(Environment.getExternalStorageDirectory(), "Download/india.mbtiles")
-            ).firstOrNull { it.exists() && it.canRead() }
-
-            val satelliteFile = listOf(
-                File(context.getExternalFilesDir(null), "india_satellite.mbtiles"),
-                File(Environment.getExternalStorageDirectory(), "offline_maps/india_satellite.mbtiles"),
-                File(Environment.getExternalStorageDirectory(), "Download/india_satellite.mbtiles")
-            ).firstOrNull { it.exists() && it.canRead() }
-
-            // Validate SQLite headers before handing paths to native MapLibre
-            val isSatValid = isValidMbTiles(satelliteFile)
-            val isStreetValid = isValidMbTiles(mbtilesFile)
 
             val styleJson = if (useOfflineMap) {
+                val (satLookup, streetLookup) = withContext(Dispatchers.IO) {
+                    Pair(
+                        resolveOfflineMapFile(context, "india_satellite.mbtiles", OfflineMapSource.AUTO),
+                        resolveOfflineMapFile(context, "india.mbtiles", OfflineMapSource.AUTO),
+                    )
+                }
+
+                // Bail out if MapLibre instance changed while scanning storage
+                if (mapLibreMap !== map) return@LaunchedEffect
+
+                val satelliteFile = satLookup.file
+                val streetFile = streetLookup.file
+
                 if (offlineLayerIsSatellite) {
-                    if (satelliteFile != null && isSatValid) {
+                    if (satelliteFile != null) {
+                        lastLoadedFilePath = satelliteFile.absolutePath
+                        showFolderAccessPrompt = false
                         MapStyleProvider.getSatelliteOfflineStyleJson(
                             satellitePath = satelliteFile.absolutePath,
-                            vectorPath = if (isStreetValid) mbtilesFile?.absolutePath else null
+                            vectorPath = streetFile?.absolutePath,
                         )
                     } else {
-                        val errorMsg = if (satelliteFile == null) {
-                            "Offline satellite file not found."
-                        } else {
-                            "india_satellite.mbtiles is corrupt or not a valid SQLite database."
+                        val reason = when {
+                            satLookup.blockedByPermission ->
+                                "Allow file access to load offline satellite map."
+                            satLookup.hadInvalidFile ->
+                                "india_satellite.mbtiles is corrupt or incomplete."
+                            else ->
+                                "india_satellite.mbtiles not found."
                         }
-                        android.widget.Toast.makeText(context, "$errorMsg Falling back to Street view.", android.widget.Toast.LENGTH_LONG).show()
-
-                        if (mbtilesFile != null && isStreetValid) {
-                            MapStyleProvider.getOfflineStyleJson(mbtilesFile.absolutePath)
+                        if (streetFile != null) {
+                            lastLoadedFilePath = streetFile.absolutePath
+                            showFolderAccessPrompt = satLookup.blockedByPermission
+                            android.widget.Toast.makeText(
+                                context,
+                                "$reason Falling back to Street view.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                            MapStyleProvider.getOfflineStyleJson(streetFile.absolutePath)
                         } else {
+                            lastLoadedFilePath = null
+                            showFolderAccessPrompt = satLookup.blockedByPermission || streetLookup.blockedByPermission
+                            android.widget.Toast.makeText(
+                                context,
+                                "$reason Falling back to online map.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
                             getOnlineStyleJson(OnlineLayerType.STREET)
                         }
                     }
-                } else if (mbtilesFile != null && isStreetValid) {
-                    MapStyleProvider.getOfflineStyleJson(mbtilesFile.absolutePath)
                 } else {
-                    android.widget.Toast.makeText(
-                        context,
-                        "Offline map not found or corrupted. Falling back to online.",
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
-                    getOnlineStyleJson(OnlineLayerType.STREET)
+                    if (streetFile != null) {
+                        lastLoadedFilePath = streetFile.absolutePath
+                        showFolderAccessPrompt = false
+                        MapStyleProvider.getOfflineStyleJson(streetFile.absolutePath)
+                    } else {
+                        lastLoadedFilePath = null
+                        val reason = when {
+                            streetLookup.blockedByPermission ->
+                                "Allow file access to load offline street map."
+                            streetLookup.hadInvalidFile ->
+                                "india.mbtiles is corrupt or incomplete."
+                            else ->
+                                "india.mbtiles not found."
+                        }
+                        showFolderAccessPrompt = streetLookup.blockedByPermission
+                        android.widget.Toast.makeText(
+                            context,
+                            "$reason Falling back to online map.",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        getOnlineStyleJson(OnlineLayerType.STREET)
+                    }
                 }
             } else {
+                showFolderAccessPrompt = false
                 getOnlineStyleJson(onlineLayer)
             }
 
             styleLoaded = false
-            map.setStyle(Style.Builder().fromJson(styleJson)) { _ ->
-                styleLoaded = true
-                enableLocationComponent(map, context)
+            runCatching {
+                map.setStyle(Style.Builder().fromJson(styleJson)) { _ ->
+                    styleLoaded = true
+                    enableLocationComponent(map, context)
+                }
+            }.onFailure { e ->
+                android.util.Log.e("MapLibre", "Style load error: ${e.message}", e)
+                android.widget.Toast.makeText(
+                    context,
+                    "Unable to load selected map style.",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
         }
+
         Box(modifier = modifier.fillMaxSize()) {
 
             AndroidView(
                 factory = {
                     mapView.apply {
-
-                        val mbtilesFile = listOf(
-                            File(context.getExternalFilesDir(null), "india.mbtiles"),
-                            File(
-                                Environment.getExternalStorageDirectory(),
-                                "offline_maps/india.mbtiles"
-                            ),
-                            File(
-                                Environment.getExternalStorageDirectory(),
-                                "Download/india.mbtiles"
-                            )
-                        ).firstOrNull { it.exists() && it.canRead() }
-
-                        android.util.Log.d(
-                            "MapDebug",
-                            "MBTiles: ${mbtilesFile?.absolutePath ?: "NOT FOUND"}"
-                        )
-
                         getMapAsync { map ->
+                            // Move MapLibre compass to top-left so it doesn't sit behind Offline/Online buttons
+                            val density = context.resources.displayMetrics.density
+                            runCatching {
+                                map.uiSettings.apply {
+                                    isCompassEnabled = true
+                                    compassGravity = Gravity.TOP or Gravity.START
+                                    setCompassMargins(
+                                        (12 * density).toInt(),
+                                        (12 * density).toInt(),
+                                        0,
+                                        0,
+                                    )
+                                }
+                            }
+
+                            // Setting mapLibreMap triggers the LaunchedEffect style loader once
                             mapLibreMap = map
 
-                            // ✅ REPLACEMENT INSIDE getMapAsync:
-                            val satelliteFile = listOf(
-                                File(context.getExternalFilesDir(null), "india_satellite.mbtiles"),
-                                File(Environment.getExternalStorageDirectory(), "offline_maps/india_satellite.mbtiles"),
-                                File(Environment.getExternalStorageDirectory(), "Download/india_satellite.mbtiles")
-                            ).firstOrNull { it.exists() && it.canRead() }
-
-                            val isSatValid = isValidMbTiles(satelliteFile)
-                            val isStreetValid = isValidMbTiles(mbtilesFile)
-
-                            val styleJson = if (useOfflineMap) {
-                                if (offlineLayerIsSatellite) {
-                                    if (satelliteFile != null && isSatValid) {
-                                        MapStyleProvider.getSatelliteOfflineStyleJson(
-                                            satellitePath = satelliteFile.absolutePath,
-                                            vectorPath = if (isStreetValid) mbtilesFile?.absolutePath else null
-                                        )
-                                    } else {
-                                        if (satelliteFile != null && !isSatValid) {
-                                            android.widget.Toast.makeText(context, "india_satellite.mbtiles is corrupt or not a valid SQLite database.", android.widget.Toast.LENGTH_LONG).show()
-                                        }
-                                        if (mbtilesFile != null && isStreetValid) {
-                                            MapStyleProvider.getOfflineStyleJson(mbtilesFile.absolutePath)
-                                        } else {
-                                            getOnlineStyleJson(OnlineLayerType.STREET)
-                                        }
-                                    }
-                                } else if (mbtilesFile != null && isStreetValid) {
-                                    MapStyleProvider.getOfflineStyleJson(mbtilesFile.absolutePath)
-                                } else {
-                                    getOnlineStyleJson(OnlineLayerType.STREET)
-                                }
-                            } else {
-                                getOnlineStyleJson(onlineLayer)
-                            }
-
-                            map.setStyle(Style.Builder().fromJson(styleJson)) { _ ->
-                                styleLoaded = true
-                                enableLocationComponent(map, context)
-                            }
-
                             // Restore saved camera position
-                            if (savedLat != null && savedLon != null) {
+                            val restoredLat = savedLat
+                            val restoredLon = savedLon
+                            if (restoredLat != null && restoredLon != null) {
                                 map.moveCamera(
                                     CameraUpdateFactory.newLatLngZoom(
-                                        LatLng(savedLat!!, savedLon!!), savedZoom
+                                        LatLng(restoredLat, restoredLon), savedZoom
                                     )
                                 )
                             }
@@ -689,7 +680,6 @@ class FdroidMapViewProvider : MapViewProvider {
                                 }
                             }
 
-                            // NEW: Marker Click Listener for Quick Messaging
                             // Marker Click Listener for Action Selection Menu
                             map.setOnMarkerClickListener { marker ->
                                 val nodeId = marker.snippet?.replace("Node: ", "") ?: return@setOnMarkerClickListener false
@@ -699,7 +689,7 @@ class FdroidMapViewProvider : MapViewProvider {
                                     selectedRemoteNodeId = nodeId
                                     selectedRemoteNodeName = marker.title ?: "Unknown Unit"
                                     quickMessageText = ""
-                                    showActionMenu = true // <-- Launch the intermediate selection pop-up first
+                                    showActionMenu = true
                                     true
                                 } else {
                                     false
@@ -710,7 +700,6 @@ class FdroidMapViewProvider : MapViewProvider {
                             map.addOnMapClickListener { latLng ->
                                 when (interactionMode) {
                                     MapInteractionMode.DELETE_ZONE -> {
-                                        // Only get local zones — can't delete received zones
                                         val zone = zoneViewModel.getLocalZoneAtPoint(
                                             latLng.latitude, latLng.longitude
                                         )
@@ -718,12 +707,10 @@ class FdroidMapViewProvider : MapViewProvider {
                                             zoneToDelete = zone
                                             showDeleteConfirm = true
                                         } else {
-                                            // Tapped a remote zone or empty area
                                             val remoteZone = zoneViewModel.getZoneAtPoint(
                                                 latLng.latitude, latLng.longitude
                                             )
                                             if (remoteZone != null) {
-                                                // Show message that this zone can't be deleted
                                                 android.widget.Toast.makeText(
                                                     context,
                                                     "You can only delete zones you created",
@@ -786,7 +773,6 @@ class FdroidMapViewProvider : MapViewProvider {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Offline button
                     Text(
                         text = "Offline",
                         color = Color.White,
@@ -799,7 +785,6 @@ class FdroidMapViewProvider : MapViewProvider {
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .clickable { useOfflineMap = true }
                     )
-                    // Online button
                     Text(
                         text = "Online",
                         color = Color.White,
@@ -815,97 +800,96 @@ class FdroidMapViewProvider : MapViewProvider {
                 }
 
                 // Layers button — visible in both modes
-                if (true) {
-                    FloatingActionButton(
-                        onClick = { showLayerPicker = !showLayerPicker },
-                        shape = CircleShape,
-                        containerColor = Color(0xFF1976D2),
-                        modifier = Modifier.size(40.dp)
+                FloatingActionButton(
+                    onClick = { showLayerPicker = !showLayerPicker },
+                    shape = CircleShape,
+                    containerColor = Color(0xFF1976D2),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Text("⊞", fontSize = 18.sp, color = Color.White)
+                }
+
+                // Layer picker popup
+                // Layer picker popup
+                if (showLayerPicker) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF1E1E1E),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .width(170.dp)
+                            .padding(end = 2.dp)
                     ) {
-                        Text("⊞", fontSize = 18.sp, color = Color.White)
-                    }
-
-                    // Layer picker popup
-                    if (showLayerPicker) {
-                        androidx.compose.material3.Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                            color = Color(0xFF1E1E1E),
-                            tonalElevation = 8.dp,
-                            modifier = Modifier
-                                .width(170.dp)
-                                .padding(end = 4.dp)
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "MAP LAYERS",
-                                    color = Color(0xFF90CAF9),
-                                    fontSize = 10.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            Text(
+                                text = "MAP LAYERS",
+                                color = Color(0xFF90CAF9),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
 
-                                if (useOfflineMap) {
-                                    // Offline layer options
-                                    listOf(
-                                        false to "🗺 Street",
-                                        true to "🛰 Satellite",
-                                    ).forEach { (isSat, label) ->
-                                        val isSelected = offlineLayerIsSatellite == isSat
-                                        TextButton(
-                                            onClick = {
-                                                offlineLayerIsSatellite = isSat
-                                                showLayerPicker = false
-                                            },
-                                            modifier = Modifier.width(160.dp)
+                            if (useOfflineMap) {
+                                listOf(
+                                    true to "🛰 Satellite",
+                                    false to "🗺 Street",
+                                ).forEach { (isSat, label) ->
+                                    val isSelected = offlineLayerIsSatellite == isSat
+                                    TextButton(
+                                        onClick = {
+                                            offlineLayerIsSatellite = isSat
+                                            showLayerPicker = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                modifier = Modifier.width(160.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    color = if (isSelected) Color(0xFF90CAF9) else Color.White,
-                                                    fontSize = 13.sp
-                                                )
-                                                if (isSelected) {
-                                                    Text("✓", color = Color(0xFF90CAF9), fontSize = 13.sp)
-                                                }
+                                            Text(
+                                                text = label,
+                                                color = if (isSelected) Color(0xFF90CAF9) else Color.White,
+                                                fontSize = 13.sp
+                                            )
+                                            if (isSelected) {
+                                                Text("✓", color = Color(0xFF90CAF9), fontSize = 13.sp)
                                             }
                                         }
                                     }
-                                } else {
-                                    // Online layer options
-                                    listOf(
-                                        OnlineLayerType.STREET to "🗺 Street",
-                                        OnlineLayerType.SATELLITE to "🛰 Satellite",
-                                        OnlineLayerType.TERRAIN to "⛰ Terrain",
-                                        OnlineLayerType.HYBRID to "🔀 Hybrid",
-                                    ).forEach { (type, label) ->
-                                        val isSelected = onlineLayer == type
-                                        TextButton(
-                                            onClick = {
-                                                onlineLayer = type
-                                                showLayerPicker = false
-                                            },
-                                            modifier = Modifier.width(160.dp)
+                                }
+                            } else {
+                                listOf(
+                                    OnlineLayerType.STREET to "🗺 Street",
+                                    OnlineLayerType.SATELLITE to "🛰 Satellite",
+                                    OnlineLayerType.TERRAIN to "⛰ Terrain",
+                                    OnlineLayerType.HYBRID to "🔀 Hybrid",
+                                ).forEach { (type, label) ->
+                                    val isSelected = onlineLayer == type
+                                    TextButton(
+                                        onClick = {
+                                            onlineLayer = type
+                                            showLayerPicker = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                modifier = Modifier.width(160.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    color = if (isSelected) Color(0xFF90CAF9) else Color.White,
-                                                    fontSize = 13.sp
-                                                )
-                                                if (isSelected) {
-                                                    Text("✓", color = Color(0xFF90CAF9), fontSize = 13.sp)
-                                                }
+                                            Text(
+                                                text = label,
+                                                color = if (isSelected) Color(0xFF90CAF9) else Color.White,
+                                                fontSize = 13.sp
+                                            )
+                                            if (isSelected) {
+                                                Text("✓", color = Color(0xFF90CAF9), fontSize = 13.sp)
                                             }
                                         }
                                     }
@@ -917,15 +901,13 @@ class FdroidMapViewProvider : MapViewProvider {
             }
 
             // ── Bottom Right: Zoom + Location buttons ──
-            // ── Bottom Right: Zoom + Location buttons ──
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.End // Ensures + and - stay aligned to the far right edge
+                horizontalAlignment = Alignment.End
             ) {
-                // Zoom In
                 FloatingActionButton(
                     onClick = { mapLibreMap?.animateCamera(CameraUpdateFactory.zoomIn()) },
                     shape = CircleShape,
@@ -934,7 +916,6 @@ class FdroidMapViewProvider : MapViewProvider {
                     Text("+", fontSize = 24.sp, color = Color(0xFF1E88E5))
                 }
 
-                // Zoom Out
                 FloatingActionButton(
                     onClick = { mapLibreMap?.animateCamera(CameraUpdateFactory.zoomOut()) },
                     shape = CircleShape,
@@ -943,21 +924,18 @@ class FdroidMapViewProvider : MapViewProvider {
                     Text("−", fontSize = 24.sp, color = Color(0xFF1E88E5))
                 }
 
-                // Row holding the Logo (Left) and Location Button (Right)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp) // Space between logo and button
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Company Logo
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(
-                            id = org.meshtastic.app.R.drawable.company_logo // MAKE SURE THIS MATCHES YOUR FILENAME
+                            id = org.meshtastic.app.R.drawable.company_logo
                         ),
                         contentDescription = "Company Logo",
-                        modifier = Modifier.height(56.dp) // Adjust this size (e.g. 48.dp, 64.dp) to fit perfectly
+                        modifier = Modifier.height(56.dp)
                     )
 
-                    // My Location Button
                     FloatingActionButton(
                         onClick = {
                             val map = mapLibreMap ?: return@FloatingActionButton
@@ -1041,6 +1019,29 @@ class FdroidMapViewProvider : MapViewProvider {
             }
 
             // ── Mode indicator banner ──
+
+            // ── Shown only when offline map reading is blocked by missing file access ──
+            if (useOfflineMap && showFolderAccessPrompt) {
+                Button(
+                    onClick = { openAllFilesAccessSettings(context) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 80.dp)
+                ) {
+                    Text(
+                        text = "Allow file access",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+
             if (interactionMode != MapInteractionMode.NONE) {
                 Box(
                     modifier = Modifier
@@ -1049,7 +1050,7 @@ class FdroidMapViewProvider : MapViewProvider {
                         .background(
                             color = if (interactionMode == MapInteractionMode.DRAW_ZONE)
                                 Color(0xFF43A047) else Color(0xFFE53935),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                            shape = RoundedCornerShape(20.dp)
                         )
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
@@ -1090,7 +1091,6 @@ class FdroidMapViewProvider : MapViewProvider {
                                             color = color
                                         )
                                         zoneViewModel.addZone(newZone)
-                                        // Send zone to all mesh nodes
                                         mapViewModel.sendZone(newZone)
                                     }
                                     showColorPicker = false
@@ -1143,19 +1143,17 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Tactical Action Selection Menu ──
-        // ── Tactical Action Selection Menu (Commander's Profile) ──
         if (showActionMenu && selectedRemoteNodeId != null) {
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = {
-                    // ── FIX: Clear BOTH states so clicking outside safely closes everything ──
                     showActionMenu = false
                     selectedRemoteNodeId = null
                 }
             ) {
-                androidx.compose.material3.Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
                     color = Color(0xFF121A16),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4CAF50)),
+                    border = BorderStroke(1.dp, Color(0xFF4CAF50)),
                     tonalElevation = 8.dp
                 ) {
                     Column(
@@ -1167,40 +1165,34 @@ class FdroidMapViewProvider : MapViewProvider {
                     ) {
                         Text(
                             text = "TACTICAL INTERACTION: $selectedRemoteNodeName",
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = Color(0xFF4CAF50),
                             letterSpacing = 1.sp
                         )
 
-                        androidx.compose.material3.HorizontalDivider(color = Color(0xFF2E4035), thickness = 1.dp)
+                        HorizontalDivider(color = Color(0xFF2E4035), thickness = 1.dp)
 
-                        // Option 1: Message
                         Button(
                             onClick = {
-                                isInterrogationDialog = false // Route to standard custom text box layout
-                                showActionMenu = false        // Swaps views cleanly
+                                isInterrogationDialog = false
+                                showActionMenu = false
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+                            shape = RoundedCornerShape(2.dp)
                         ) {
-                            Text("1. MESSAGE UNIT", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                            Text("1. MESSAGE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
                         }
 
-                        // Option 2: Interrogate (Updated to automate 5x sequential bursts)
                         Button(
                             onClick = {
                                 val targetId = selectedRemoteNodeId
                                 if (targetId != null) {
-                                    // ── NON-BLOCKING TACTICAL BURST ENGINE ──
-                                    // Launches on a background worker loop so it doesn't freeze the user interface map
                                     coroutineScope.launch {
                                         repeat(5) { burstIndex ->
                                             mapViewModel.sendDirectMessage(targetId, "INTERROGATE")
                                             android.util.Log.d("TacticalC2", "Burst payload [${burstIndex + 1}/5] pushed to radio stack.")
-
-                                            // Introduces a 1.2-second buffer delay to allow the LilyGO queue to clear cleanly
                                             delay(3000)
                                         }
                                         android.util.Log.i("TacticalC2", "Completed 5-sequence Interrogation burst transmission to node: $targetId")
@@ -1213,18 +1205,16 @@ class FdroidMapViewProvider : MapViewProvider {
                                     ).show()
                                 }
 
-                                // Close the interaction panel window cleanly right away
                                 showActionMenu = false
                                 selectedRemoteNodeId = null
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B0000)),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+                            shape = RoundedCornerShape(2.dp)
                         ) {
-                            Text("2. INTERROGATE UNIT", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                            Text("2. INTERROGATE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
                         }
 
-                        // Option 3: Kill Comm
                         Button(
                             onClick = {
                                 showActionMenu = false
@@ -1232,20 +1222,18 @@ class FdroidMapViewProvider : MapViewProvider {
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+                            shape = RoundedCornerShape(2.dp)
                         ) {
-                            Text("3. KILL COMM. UNIT", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                            Text("3. KILL COMM. UNIT", fontWeight = FontWeight.Bold, color = Color.White)
                         }
 
-                        // Abort Button
                         TextButton(
                             onClick = {
-                                // ── FIX: Clear BOTH states here so manual cancel stops the chain ──
                                 showActionMenu = false
                                 selectedRemoteNodeId = null
                             }
                         ) {
-                            Text("ABORT OPERATION", color = Color(0xFFE53935), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("ABORT OPERATION", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1253,12 +1241,13 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Unified Tactical Dialog Engine ──
-        if (selectedRemoteNodeId != null && !showActionMenu) {
+        val activeTargetId = selectedRemoteNodeId
+        if (activeTargetId != null && !showActionMenu) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { selectedRemoteNodeId = null }) {
-                androidx.compose.material3.Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
                     color = Color(0xFF121A16),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4CAF50)),
+                    border = BorderStroke(1.dp, Color(0xFF4CAF50)),
                     tonalElevation = 8.dp
                 ) {
                     Column(
@@ -1267,23 +1256,21 @@ class FdroidMapViewProvider : MapViewProvider {
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Title Header updates context based on branch route selection
                         Text(
                             text = if (isInterrogationDialog) "INTERROGATION LINK: $selectedRemoteNodeName" else "COMMS LINK: $selectedRemoteNodeName",
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
                             color = Color(0xFF4CAF50),
                             letterSpacing = 1.sp
                         )
 
-                        androidx.compose.material3.HorizontalDivider(color = Color(0xFF2E4035), thickness = 1.dp)
+                        HorizontalDivider(color = Color(0xFF2E4035), thickness = 1.dp)
 
-                        // ── BRANCH A: STANDARD MESSAGING INTERFACE ──
                         if (!isInterrogationDialog) {
                             Text(
                                 text = "QUICK TRANSMIT STATUS:",
                                 fontSize = 11.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFA0B2A6),
                                 letterSpacing = 0.5.sp
                             )
@@ -1292,56 +1279,56 @@ class FdroidMapViewProvider : MapViewProvider {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "Need Assistance!")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "Need Assistance!")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B0000)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("NEED ASSIST", fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("NEED ASSIST", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
 
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "Area Clear.")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "Area Clear.")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("AREA CLEAR", fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("AREA CLEAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "Moving to Position.")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "Moving to Position.")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("MOVING TO POS", fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("MOVING TO POS", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
 
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "Target Spotted!")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "Target Spotted!")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF57F17)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("TARGET SPOTTED", fontSize = 11.sp, color = Color.Black, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("TARGET SPOTTED", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -1349,7 +1336,7 @@ class FdroidMapViewProvider : MapViewProvider {
                             Text(
                                 text = "CUSTOM TRANSMISSION:",
                                 fontSize = 11.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFA0B2A6),
                                 modifier = Modifier.padding(top = 4.dp),
                                 letterSpacing = 0.5.sp
@@ -1359,13 +1346,13 @@ class FdroidMapViewProvider : MapViewProvider {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                androidx.compose.material3.OutlinedTextField(
+                                OutlinedTextField(
                                     value = quickMessageText,
                                     onValueChange = { quickMessageText = it },
                                     placeholder = { Text("Enter payload...", color = Color(0xFF5A7062)) },
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                                    shape = RoundedCornerShape(2.dp),
                                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = Color(0xFFE0E0E0),
                                         unfocusedTextColor = Color(0xFFE0E0E0),
@@ -1380,28 +1367,25 @@ class FdroidMapViewProvider : MapViewProvider {
                                 Button(
                                     onClick = {
                                         if (quickMessageText.isNotBlank()) {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, quickMessageText)
+                                            mapViewModel.sendDirectMessage(activeTargetId, quickMessageText)
                                             quickMessageText = ""
                                             selectedRemoteNodeId = null
                                         }
                                     },
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                                    shape = RoundedCornerShape(2.dp),
                                     modifier = Modifier.size(52.dp),
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                    contentPadding = PaddingValues(0.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                                 ) {
-                                    Text("SEND", color = Color.Black, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 16.sp)
+                                    Text("SEND", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 }
                             }
-                        }
-
-                        // ── BRANCH B: INTERROGATION PANEL ──
-                        else {
+                        } else {
                             Text(
                                 text = "INTERROGATION:",
                                 fontSize = 11.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = Color(0xFFE53935), // Warn Color Alert
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFE53935),
                                 modifier = Modifier.padding(top = 4.dp),
                                 letterSpacing = 0.5.sp
                             )
@@ -1410,83 +1394,82 @@ class FdroidMapViewProvider : MapViewProvider {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "AUTHENTICATE: FALCON-6")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "AUTHENTICATE: FALCON-6")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("CHALLENGE: FALCON", fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("CHALLENGE: FALCON", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
 
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "STATUS CHECK: VIPER")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "STATUS CHECK: VIPER")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("CHALLENGE: VIPER", fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("CHALLENGE: VIPER", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "EXECUTE: PROTOCOL PHANTOM")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "EXECUTE: PROTOCOL PHANTOM")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A148C)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("CODE: PHANTOM", fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("CODE: PHANTOM", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
 
                                     Button(
                                         onClick = {
-                                            mapViewModel.sendDirectMessage(selectedRemoteNodeId!!, "FALLBACK TO RECON ZONE")
+                                            mapViewModel.sendDirectMessage(activeTargetId, "FALLBACK TO RECON ZONE")
                                             selectedRemoteNodeId = null
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006064)),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                                        shape = RoundedCornerShape(2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Text("CODE: FALLBACK", fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                                        Text("CODE: FALLBACK", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
                         }
 
-                        // Shared exit node controller at the bottom of panel
                         TextButton(
                             onClick = { selectedRemoteNodeId = null },
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Text("ABORT", color = Color(0xFFE53935), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("ABORT", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-
         // ── Remote Kill Comm. Confirmation Dialog ──
         if (showKillConfirmDialog && selectedRemoteNodeId != null) {
+            val killTargetId = selectedRemoteNodeId
             AlertDialog(
                 onDismissRequest = { showKillConfirmDialog = false },
                 title = {
                     Text(
                         "⚠ REMOTE DESTROY COMMAND",
                         color = Color(0xFFE53935),
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        fontWeight = FontWeight.Bold
                     )
                 },
                 text = {
@@ -1496,17 +1479,19 @@ class FdroidMapViewProvider : MapViewProvider {
                         color = Color.White
                     )
                 },
-                containerColor = Color(0xFF121A16), // Tactical dark green background
+                containerColor = Color(0xFF121A16),
                 confirmButton = {
                     Button(
                         onClick = {
                             showKillConfirmDialog = false
-                            battlefieldVm.sendRemoteWipe(selectedRemoteNodeId!!) // Broadcast wipe packet
-                            selectedRemoteNodeId = null // Terminate target sequence
+                            if (killTargetId != null) {
+                                battlefieldVm.sendRemoteWipe(killTargetId)
+                            }
+                            selectedRemoteNodeId = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)) // Solid Danger Red
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C))
                     ) {
-                        Text("EXECUTE WIPE", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("EXECUTE WIPE", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -1520,9 +1505,6 @@ class FdroidMapViewProvider : MapViewProvider {
             )
         }
 
-
-        // ── Real-Time High-Precision Drone Plotting Engine ──
-        // Cache the reference to the active map marker across recompositions
         // ── Real-Time High-Precision Drone Plotting Engine ──
         var activeDroneMarker by remember { mutableStateOf<org.maplibre.android.annotations.Marker?>(null) }
 
@@ -1530,23 +1512,19 @@ class FdroidMapViewProvider : MapViewProvider {
             if (!styleLoaded) return@LaunchedEffect
             val map = mapLibreMap ?: return@LaunchedEffect
 
-            // ── NEW STEP: Clear the marker instantly if data stream times out ──
-            if (liveDroneTarget == null) {
+            val target = liveDroneTarget
+            if (target == null) {
                 activeDroneMarker?.let { marker ->
-                    map.removeMarker(marker) // Completely strips the image asset from the map canvas
-                    activeDroneMarker = null // Resets the memory reference
+                    map.removeMarker(marker)
+                    activeDroneMarker = null
                     android.util.Log.d("MapDroneTrack", "🧹 Map layer cleared: Drone marker removed due to inactivity timeout.")
                 }
-                return@LaunchedEffect // Exit processing loop early
+                return@LaunchedEffect
             }
 
-            // If we pass the null check, a valid real-time drone target exists
-            val target = liveDroneTarget!!
             val targetPosition = LatLng(target.latitude, target.longitude)
-
             val currentMarker = activeDroneMarker
             if (currentMarker != null) {
-                // Update position smoothly across coordinates
                 currentMarker.position = targetPosition
                 currentMarker.title = target.deviceType
                 currentMarker.snippet = "Alt: ${target.altitude}m | RF: ${target.frequency}MHz"
@@ -1563,15 +1541,10 @@ class FdroidMapViewProvider : MapViewProvider {
                 val targetSizeDp = 64
                 val targetSizePx = (targetSizeDp * context.resources.displayMetrics.density).toInt()
 
-                // Initialize the drawing canvas substrate
                 val bitmap = android.graphics.Bitmap.createBitmap(targetSizePx, targetSizePx, android.graphics.Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bitmap)
 
-                // ── HIGH-PRECISION TACTICAL BORDER ENGINE ──
-                // 1. Calculate border width dynamically using density (2 DP thickness)
                 val borderWidthPx = (2 * context.resources.displayMetrics.density).toInt()
-
-                // 2. Inset the drone icon bounds slightly so the border lines do not clip at the outer edges
                 drawable?.setBounds(
                     borderWidthPx,
                     borderWidthPx,
@@ -1580,20 +1553,17 @@ class FdroidMapViewProvider : MapViewProvider {
                 )
                 drawable?.draw(canvas)
 
-                // 3. Configure paint metrics for a solid tactical alert red stroke
                 val borderPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.RED // Pure solid red outline
+                    color = android.graphics.Color.RED
                     style = android.graphics.Paint.Style.STROKE
                     strokeWidth = borderWidthPx.toFloat()
-                    isAntiAlias = true // Smooths out pixel aliasing artifacts
+                    isAntiAlias = true
                 }
 
-                // 4. Render a circular ring around the outside of the drone icon frame
                 val centerX = canvas.width / 2f
                 val centerY = canvas.height / 2f
                 val radius = (canvas.width / 2f) - (borderWidthPx / 2f)
                 canvas.drawCircle(centerX, centerY, radius, borderPaint)
-                // ───────────────────────────────────────────
 
                 val customIcon = iconFactory.fromBitmap(bitmap)
 
@@ -1608,25 +1578,17 @@ class FdroidMapViewProvider : MapViewProvider {
             }
         }
 
-        // LaunchedEffect to update the 1 km threat circle on the map:
+        // LaunchedEffect to update the 1 km threat circle on the map
         LaunchedEffect(liveRfThreat, styleLoaded, mapLibreMap) {
             if (!styleLoaded) return@LaunchedEffect
             val map = mapLibreMap ?: return@LaunchedEffect
             MapLibreHelper.updateRfThreatZone(map, liveRfThreat)
         }
-
-
-
-    } // This closes Box wrapper
-} // This closes MapView function // This closes the MapView function scope safely
-
-
-
+    }
+}
 
 @SuppressLint("MissingPermission")
-private fun enableLocationComponent(map: MapLibreMap, context: android.content.Context) {
-    // We draw our own location marker, so we disable the built-in dot
-    // but still enable the engine to get GPS coordinates
+private fun enableLocationComponent(map: MapLibreMap, context: Context) {
     val style = map.style ?: return
     try {
         val locationComponent = map.locationComponent
@@ -1635,7 +1597,7 @@ private fun enableLocationComponent(map: MapLibreMap, context: android.content.C
             .useDefaultLocationEngine(true)
             .build()
         locationComponent.activateLocationComponent(options)
-        locationComponent.isLocationComponentEnabled = false // ← disabled visually
+        locationComponent.isLocationComponentEnabled = false
         locationComponent.cameraMode = CameraMode.NONE
         locationComponent.renderMode = RenderMode.NORMAL
     } catch (e: Exception) {
@@ -1643,14 +1605,10 @@ private fun enableLocationComponent(map: MapLibreMap, context: android.content.C
     }
 }
 
-
 @SuppressLint("MissingPermission")
-private fun getPhoneLocation(context: android.content.Context): android.location.Location? {
+private fun getPhoneLocation(context: Context): android.location.Location? {
     return try {
-        val locationManager = context.getSystemService(
-            android.content.Context.LOCATION_SERVICE
-        ) as android.location.LocationManager
-
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
         val providers = locationManager.getProviders(true)
         var bestLocation: android.location.Location? = null
 
@@ -1661,23 +1619,25 @@ private fun getPhoneLocation(context: android.content.Context): android.location
             }
         }
         bestLocation
-    } catch (e: Exception) { null }
+    } catch (_: Exception) {
+        null
+    }
 }
 
-
 @SuppressLint("MissingPermission")
-private suspend fun requestFreshLocation(context: android.content.Context): android.location.Location? {
+private suspend fun requestFreshLocation(context: Context): android.location.Location? {
     return try {
-        val locationManager = context.getSystemService(
-            android.content.Context.LOCATION_SERVICE
-        ) as android.location.LocationManager
-
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
         val providers = listOf(
             android.location.LocationManager.GPS_PROVIDER,
             android.location.LocationManager.NETWORK_PROVIDER,
             android.location.LocationManager.FUSED_PROVIDER
         ).filter {
-            try { locationManager.isProviderEnabled(it) } catch (_: Exception) { false }
+            try {
+                locationManager.isProviderEnabled(it)
+            } catch (_: Exception) {
+                false
+            }
         }
 
         if (providers.isEmpty()) return getPhoneLocation(context)
@@ -1687,7 +1647,9 @@ private suspend fun requestFreshLocation(context: android.content.Context): andr
                 val listener = object : android.location.LocationListener {
                     override fun onLocationChanged(location: android.location.Location) {
                         if (cont.isActive) cont.resumeWith(Result.success(location))
-                        try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+                        try {
+                            locationManager.removeUpdates(this)
+                        } catch (_: Exception) {}
                     }
                     override fun onProviderDisabled(provider: String) {}
                     override fun onProviderEnabled(provider: String) {}
@@ -1711,29 +1673,14 @@ private suspend fun requestFreshLocation(context: android.content.Context): andr
                 }
 
                 cont.invokeOnCancellation {
-                    try { locationManager.removeUpdates(listener) } catch (_: Exception) {}
+                    try {
+                        locationManager.removeUpdates(listener)
+                    } catch (_: Exception) {}
                 }
             }
-        } ?: getPhoneLocation(context) // fallback to cached if timeout
-
+        } ?: getPhoneLocation(context)
     } catch (e: Exception) {
         android.util.Log.e("MarkerFix", "requestFreshLocation error: ${e.message}")
         getPhoneLocation(context)
     }
-
-
-//    private fun isValidMbTiles(file: File?): Boolean {
-//        if (file == null || !file.exists() || file.length() < 100) return false
-//        return try {
-//            file.inputStream().use { stream ->
-//                val header = ByteArray(16)
-//                val bytesRead = stream.read(header)
-//                bytesRead == 16 && String(header, Charsets.US_ASCII).startsWith("SQLite format 3")
-//            }
-//        } catch (_: Exception) {
-//            false
-//        }
-//    }
-
-
 }
