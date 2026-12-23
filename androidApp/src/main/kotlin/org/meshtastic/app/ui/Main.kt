@@ -65,6 +65,7 @@ fun MainScreen() {
         }
     val multiBackstack = rememberMultiBackstack(initialTab)
     val backStack = multiBackstack.activeBackStack
+    val missionRecorderController = rememberMissionRecorderController()
 
     AndroidAppVersionCheck(viewModel)
 
@@ -74,7 +75,10 @@ fun MainScreen() {
             uiViewModel = viewModel,
             modifier = Modifier.fillMaxSize(),
             trailingTabContent = { isCompactDock ->
-                MissionRecorderNavAction(isCompactDock = isCompactDock)
+                MissionRecorderNavAction(
+                    isCompactDock = isCompactDock,
+                    controller = missionRecorderController,
+                )
             },
         ) {
             val provider =
@@ -103,6 +107,7 @@ fun MainScreen() {
             )
         }
     }
+    MissionRecorderDialogs(controller = missionRecorderController)
 }
 
 /** True when no device address is persisted, or the address is the "none" sentinel (`"n"`). */

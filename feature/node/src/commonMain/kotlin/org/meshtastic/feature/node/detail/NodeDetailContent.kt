@@ -117,9 +117,9 @@ fun NodeDetailList(
                 isLocal = uiState.metricsState.isLocal,
             )
         }
-        if (uiState.metricsState.deviceHardware != null) {
-            item { DeviceDetailsSection(uiState.metricsState) }
-        }
+//        if (uiState.metricsState.deviceHardware != null) {
+//            item { DeviceDetailsSection(uiState.metricsState) }
+//        }
         item { NotesSection(node = node, onSaveNotes = onSaveNotes) }
         if (!uiState.metricsState.isManaged) {
             item {

@@ -331,25 +331,30 @@ class MapViewModel(
 
     private fun parseAndApplyWipeMessage(text: String) {
         try {
+            if (!text.startsWith("WIPE:")) return
             val targetNodeId = text.removePrefix("WIPE:").trim()
-            val myNodeNum = myNodeInfo.value?.myNodeNum?.toString()
+            if (targetNodeId.isBlank() || !targetNodeId.startsWith("!")) {
+                android.util.Log.w("EmergencyWipe", "Ignored invalid WIPE target: '$targetNodeId'")
+                return
+            }
 
-            if (targetNodeId == myNodeNum) {
-                android.util.Log.w("EmergencyWipe", "CRITICAL: Verified remote hardware wipe command matches this node!")
+            val myNodeId = nodeRepository.myId.value?.trim()
+            if (myNodeId.isNullOrBlank()) {
+                android.util.Log.w("EmergencyWipe", "Cannot verify WIPE: local node ID unavailable")
+                return
+            }
 
-                // Fetch the interface implementation via Koin context configuration
-                val wipeManager = org.koin.core.context.GlobalContext.get()
-                    .get<org.meshtastic.feature.settings.EmergencyWipeHandler>()
-
-                // Execute on IO thread dispatcher
+            if (targetNodeId.equals(myNodeId, ignoreCase = true)) {
+                android.util.Log.w("EmergencyWipe", "WIPE target matched local Node ID ($myNodeId)")
+                val wipeManager =
+                    org.koin.core.context.GlobalContext.get()
+                        .get<org.meshtastic.feature.settings.EmergencyWipeHandler>()
                 safeLaunch(context = ioDispatcher, tag = "remoteWipeExecution") {
                     wipeManager.executeEmergencyWipe()
                 }
-            } else {
-                android.util.Log.d("EmergencyWipe", "Remote wipe command ignored. Targeted node ($targetNodeId) is not us.")
             }
         } catch (e: Exception) {
-            android.util.Log.e("EmergencyWipe", "Failed to process remote wipe message payload: $text", e)
+            android.util.Log.e("EmergencyWipe", "Failed to process remote wipe: $text", e)
         }
     }
 

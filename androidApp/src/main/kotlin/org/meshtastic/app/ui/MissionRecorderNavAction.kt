@@ -61,7 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class MissionDbOption(
+internal data class MissionDbOption(
     val fileName: String,
     val source: String, // "STAGING" or "DOWNLOADS"
     val uri: String,
@@ -69,42 +69,92 @@ private data class MissionDbOption(
     val lastModified: Long,
 )
 
-@Composable
-fun MissionRecorderNavAction(isCompactDock: Boolean) {
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+class MissionRecorderController internal constructor(
+    private val appContext: Context,
+    private val recorderPrefs: SharedPreferences,
+) {
+    var isRecording by mutableStateOf(recorderPrefs.getBoolean("is_recording", false))
+        internal set
+    var recordedCount by mutableIntStateOf(recorderPrefs.getInt("recorded_count", 0))
+        internal set
+    var activeFileName by mutableStateOf(recorderPrefs.getString("active_file_name", "").orEmpty())
+        internal set
 
-    val recorderPrefs = remember {
-        context.applicationContext.getSharedPreferences("mission_recorder", Context.MODE_PRIVATE)
+    private var lastSeenSaveSeq by mutableLongStateOf(recorderPrefs.getLong("save_seq", 0L))
+    private var lastSeenErrorSeq by mutableLongStateOf(recorderPrefs.getLong("error_seq", 0L))
+
+    var showStartOptionsDialog by mutableStateOf(false)
+        internal set
+    var showCreateDialog by mutableStateOf(false)
+        internal set
+    var showSelectDialog by mutableStateOf(false)
+        internal set
+
+    var newDbName by mutableStateOf("")
+        internal set
+    var createNameError by mutableStateOf<String?>(null)
+        internal set
+
+    var isLoadingList by mutableStateOf(false)
+        internal set
+    internal var availableMissions by mutableStateOf<List<MissionDbOption>>(emptyList())
+    internal var selectedMission by mutableStateOf<MissionDbOption?>(null)
+
+    fun syncFromPrefs() {
+        isRecording = recorderPrefs.getBoolean("is_recording", false)
+        recordedCount = recorderPrefs.getInt("recorded_count", 0)
+        activeFileName = recorderPrefs.getString("active_file_name", "").orEmpty()
     }
 
-    var isRecording by remember {
-        mutableStateOf(recorderPrefs.getBoolean("is_recording", false))
-    }
-    var recordedCount by remember {
-        mutableIntStateOf(recorderPrefs.getInt("recorded_count", 0))
-    }
-    var activeFileName by remember {
-        mutableStateOf(recorderPrefs.getString("active_file_name", "").orEmpty())
-    }
-    var lastSeenSaveSeq by remember {
-        mutableLongStateOf(recorderPrefs.getLong("save_seq", 0L))
-    }
-    var lastSeenErrorSeq by remember {
-        mutableLongStateOf(recorderPrefs.getLong("error_seq", 0L))
+    fun onPrefChanged(sp: SharedPreferences, key: String?) {
+        when (key) {
+            "is_recording" -> isRecording = sp.getBoolean("is_recording", false)
+            "recorded_count" -> recordedCount = sp.getInt("recorded_count", 0)
+            "active_file_name" -> activeFileName = sp.getString("active_file_name", "").orEmpty()
+            "list_updated_ts" -> {
+                val rawJson = sp.getString("available_missions_json", "[]").orEmpty()
+                availableMissions = parseMissionDbOptions(rawJson)
+                isLoadingList = false
+                if (selectedMission != null && availableMissions.none {
+                        it.fileName == selectedMission?.fileName && it.source == selectedMission?.source
+                    }
+                ) {
+                    selectedMission = null
+                }
+            }
+
+            "save_seq" -> {
+                val seq = sp.getLong("save_seq", 0L)
+                if (seq > lastSeenSaveSeq) {
+                    lastSeenSaveSeq = seq
+                    val saved = sp.getString("last_saved_location", "").orEmpty()
+                    if (saved.isNotBlank()) {
+                        Toast.makeText(appContext, "Mission saved: $saved", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
+            "error_seq" -> {
+                val seq = sp.getLong("error_seq", 0L)
+                if (seq > lastSeenErrorSeq) {
+                    lastSeenErrorSeq = seq
+                    val err = sp.getString("error_msg", "").orEmpty()
+                    isLoadingList = false
+                    if (err.isNotBlank()) {
+                        Toast.makeText(appContext, err, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
     }
 
-    var showStartOptionsDialog by remember { mutableStateOf(false) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var showSelectDialog by remember { mutableStateOf(false) }
-
-    var newDbName by remember { mutableStateOf("") }
-    var createNameError by remember { mutableStateOf<String?>(null) }
-
-    var isLoadingList by remember { mutableStateOf(false) }
-    var availableMissions by remember { mutableStateOf<List<MissionDbOption>>(emptyList()) }
-    var selectedMission by remember { mutableStateOf<MissionDbOption?>(null) }
+    fun onActionClick() {
+        if (!isRecording) {
+            showStartOptionsDialog = true
+        } else {
+            sendRecorderCommand(action = "STOP")
+        }
+    }
 
     fun sendRecorderCommand(
         action: String,
@@ -122,60 +172,29 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                 .putLong("cmd_seq", nextSeq)
                 .apply()
         }.onFailure { e ->
-            Toast.makeText(context, "Recorder error: ${e.message ?: "unknown"}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(appContext, "Recorder error: ${e.message ?: "unknown"}", Toast.LENGTH_SHORT).show()
         }
     }
+}
 
-    DisposableEffect(recorderPrefs) {
+@Composable
+fun rememberMissionRecorderController(): MissionRecorderController {
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val recorderPrefs = remember(appContext) {
+        appContext.getSharedPreferences("mission_recorder", Context.MODE_PRIVATE)
+    }
+    val controller = remember(recorderPrefs) {
+        MissionRecorderController(appContext, recorderPrefs)
+    }
+
+    DisposableEffect(recorderPrefs, controller) {
         var disposed = false
-
-        // Sync latest state immediately when attached
-        isRecording = recorderPrefs.getBoolean("is_recording", false)
-        recordedCount = recorderPrefs.getInt("recorded_count", 0)
-        activeFileName = recorderPrefs.getString("active_file_name", "").orEmpty()
-
+        controller.syncFromPrefs()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             mainHandler.post {
-                if (disposed) return@post
-                when (key) {
-                    "is_recording" -> isRecording = sp.getBoolean("is_recording", false)
-                    "recorded_count" -> recordedCount = sp.getInt("recorded_count", 0)
-                    "active_file_name" -> activeFileName = sp.getString("active_file_name", "").orEmpty()
-                    "list_updated_ts" -> {
-                        val rawJson = sp.getString("available_missions_json", "[]").orEmpty()
-                        availableMissions = parseMissionDbOptions(rawJson)
-                        isLoadingList = false
-                        if (selectedMission != null && availableMissions.none {
-                                it.fileName == selectedMission?.fileName && it.source == selectedMission?.source
-                            }
-                        ) {
-                            selectedMission = null
-                        }
-                    }
-
-                    "save_seq" -> {
-                        val seq = sp.getLong("save_seq", 0L)
-                        if (seq > lastSeenSaveSeq) {
-                            lastSeenSaveSeq = seq
-                            val saved = sp.getString("last_saved_location", "").orEmpty()
-                            if (saved.isNotBlank()) {
-                                Toast.makeText(context, "Mission saved: $saved", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-
-                    "error_seq" -> {
-                        val seq = sp.getLong("error_seq", 0L)
-                        if (seq > lastSeenErrorSeq) {
-                            lastSeenErrorSeq = seq
-                            val err = sp.getString("error_msg", "").orEmpty()
-                            isLoadingList = false
-                            if (err.isNotBlank()) {
-                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                }
+                if (!disposed) controller.onPrefChanged(sp, key)
             }
         }
         recorderPrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -185,13 +204,21 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
         }
     }
 
-    val onActionClick = {
-        if (!isRecording) {
-            showStartOptionsDialog = true
-        } else {
-            sendRecorderCommand(action = "STOP")
-        }
-    }
+    return controller
+}
+
+/**
+ * Renders only the bottom-bar button. Dialogs live in [MissionRecorderDialogs] outside the bottom bar
+ * so opening the soft keyboard never unmounts them.
+ */
+@Composable
+fun MissionRecorderNavAction(
+    isCompactDock: Boolean,
+    controller: MissionRecorderController,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isRecording = controller.isRecording
+    val recordedCount = controller.recordedCount
 
     val accentColor = if (isRecording) colorScheme.error else colorScheme.primary
     val bgColor = if (isRecording) colorScheme.error.copy(alpha = 0.16f) else colorScheme.primary.copy(alpha = 0.12f)
@@ -202,7 +229,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                 Modifier
                     .fillMaxSize()
                     .background(bgColor)
-                    .clickable(role = Role.Button, onClick = onActionClick),
+                    .clickable(role = Role.Button, onClick = controller::onActionClick),
         ) {
             Box(
                 modifier =
@@ -251,7 +278,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                 Modifier
                     .fillMaxSize()
                     .background(bgColor)
-                    .clickable(role = Role.Button, onClick = onActionClick),
+                    .clickable(role = Role.Button, onClick = controller::onActionClick),
         ) {
             Box(
                 modifier =
@@ -299,11 +326,20 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
             }
         }
     }
+}
+
+/**
+ * Call once from MainScreen() outside MeshtasticNavigationSuite so IME visibility changes
+ * do not dispose the open AlertDialog or lose text input.
+ */
+@Composable
+fun MissionRecorderDialogs(controller: MissionRecorderController) {
+    val colorScheme = MaterialTheme.colorScheme
 
     // ── Dialog 1: Choose Create vs Select Mission ──
-    if (showStartOptionsDialog) {
+    if (controller.showStartOptionsDialog) {
         AlertDialog(
-            onDismissRequest = { showStartOptionsDialog = false },
+            onDismissRequest = { controller.showStartOptionsDialog = false },
             containerColor = colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(4.dp),
             title = {
@@ -324,10 +360,10 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                     )
                     Button(
                         onClick = {
-                            showStartOptionsDialog = false
-                            newDbName = ""
-                            createNameError = null
-                            showCreateDialog = true
+                            controller.showStartOptionsDialog = false
+                            controller.newDbName = ""
+                            controller.createNameError = null
+                            controller.showCreateDialog = true
                         },
                         shape = RoundedCornerShape(3.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -342,11 +378,11 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                     }
                     OutlinedButton(
                         onClick = {
-                            showStartOptionsDialog = false
-                            selectedMission = null
-                            isLoadingList = true
-                            showSelectDialog = true
-                            sendRecorderCommand(action = "REFRESH_LIST")
+                            controller.showStartOptionsDialog = false
+                            controller.selectedMission = null
+                            controller.isLoadingList = true
+                            controller.showSelectDialog = true
+                            controller.sendRecorderCommand(action = "REFRESH_LIST")
                         },
                         shape = RoundedCornerShape(3.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -363,7 +399,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showStartOptionsDialog = false }) {
+                TextButton(onClick = { controller.showStartOptionsDialog = false }) {
                     Text("CANCEL", color = colorScheme.onSurfaceVariant)
                 }
             },
@@ -371,10 +407,10 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
     }
 
     // ── Dialog 2: Create Mission (Database Name Only) ──
-    if (showCreateDialog) {
-        val previewFileName = sanitizePreviewDbName(newDbName)
+    if (controller.showCreateDialog) {
+        val previewFileName = sanitizePreviewDbName(controller.newDbName)
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = { controller.showCreateDialog = false },
             containerColor = colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(4.dp),
             title = {
@@ -394,10 +430,10 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                         fontSize = 12.sp,
                     )
                     OutlinedTextField(
-                        value = newDbName,
+                        value = controller.newDbName,
                         onValueChange = {
-                            newDbName = it
-                            createNameError = null
+                            controller.newDbName = it
+                            controller.createNameError = null
                         },
                         label = { Text("Database Name", color = colorScheme.onSurfaceVariant) },
                         placeholder = {
@@ -407,7 +443,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                             )
                         },
                         singleLine = true,
-                        isError = createNameError != null,
+                        isError = controller.createNameError != null,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -420,9 +456,9 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                             unfocusedLabelColor = colorScheme.onSurfaceVariant,
                         ),
                     )
-                    if (createNameError != null) {
+                    if (controller.createNameError != null) {
                         Text(
-                            text = createNameError.orEmpty(),
+                            text = controller.createNameError.orEmpty(),
                             color = colorScheme.error,
                             fontSize = 11.sp,
                         )
@@ -439,11 +475,11 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                 Button(
                     onClick = {
                         if (previewFileName.isEmpty()) {
-                            createNameError = "Enter a valid name using letters, numbers, - or _."
+                            controller.createNameError = "Enter a valid name using letters, numbers, - or _."
                             return@Button
                         }
-                        sendRecorderCommand(action = "CREATE", dbName = newDbName)
-                        showCreateDialog = false
+                        controller.sendRecorderCommand(action = "CREATE", dbName = controller.newDbName)
+                        controller.showCreateDialog = false
                     },
                     shape = RoundedCornerShape(3.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
@@ -452,7 +488,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(onClick = { controller.showCreateDialog = false }) {
                     Text("CANCEL", color = colorScheme.onSurfaceVariant)
                 }
             },
@@ -460,11 +496,11 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
     }
 
     // ── Dialog 3: Select Existing .db File to Continue Recording ──
-    if (showSelectDialog) {
+    if (controller.showSelectDialog) {
         AlertDialog(
             onDismissRequest = {
-                showSelectDialog = false
-                isLoadingList = false
+                controller.showSelectDialog = false
+                controller.isLoadingList = false
             },
             containerColor = colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(4.dp),
@@ -483,8 +519,8 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                     )
                     TextButton(
                         onClick = {
-                            isLoadingList = true
-                            sendRecorderCommand(action = "REFRESH_LIST")
+                            controller.isLoadingList = true
+                            controller.sendRecorderCommand(action = "REFRESH_LIST")
                         },
                     ) {
                         Text("REFRESH", color = colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -493,7 +529,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
             },
             text = {
                 when {
-                    isLoadingList -> {
+                    controller.isLoadingList -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -504,7 +540,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                         }
                     }
 
-                    availableMissions.isEmpty() -> {
+                    controller.availableMissions.isEmpty() -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -527,12 +563,12 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(
-                                items = availableMissions,
+                                items = controller.availableMissions,
                                 key = { "${it.source}:${it.fileName}:${it.uri}" },
                             ) { item ->
-                                val isSelected = selectedMission?.fileName == item.fileName &&
-                                        selectedMission?.source == item.source &&
-                                        selectedMission?.uri == item.uri
+                                val isSelected = controller.selectedMission?.fileName == item.fileName &&
+                                        controller.selectedMission?.source == item.source &&
+                                        controller.selectedMission?.uri == item.uri
                                 val isUnsaved = item.source == "STAGING"
                                 val badgeColor = if (isUnsaved) colorScheme.tertiary else colorScheme.primary
 
@@ -551,7 +587,7 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
                                             ),
                                             shape = RoundedCornerShape(4.dp),
                                         )
-                                        .clickable { selectedMission = item }
+                                        .clickable { controller.selectedMission = item }
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -592,16 +628,16 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
             confirmButton = {
                 Button(
                     onClick = {
-                        val chosen = selectedMission ?: return@Button
-                        sendRecorderCommand(
+                        val chosen = controller.selectedMission ?: return@Button
+                        controller.sendRecorderCommand(
                             action = "RESUME",
                             dbName = chosen.fileName,
                             source = chosen.source,
                             uri = chosen.uri,
                         )
-                        showSelectDialog = false
+                        controller.showSelectDialog = false
                     },
-                    enabled = selectedMission != null && !isLoadingList,
+                    enabled = controller.selectedMission != null && !controller.isLoadingList,
                     shape = RoundedCornerShape(3.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                 ) {
@@ -611,8 +647,8 @@ fun MissionRecorderNavAction(isCompactDock: Boolean) {
             dismissButton = {
                 TextButton(
                     onClick = {
-                        showSelectDialog = false
-                        isLoadingList = false
+                        controller.showSelectDialog = false
+                        controller.isLoadingList = false
                     },
                 ) {
                     Text("CANCEL", color = colorScheme.onSurfaceVariant)

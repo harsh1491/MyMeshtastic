@@ -119,14 +119,19 @@ class BattlefieldViewModel(
 
 
     fun sendRemoteWipe(targetNodeId: String) {
-        val msg = "WIPE:$targetNodeId"
+        val cleanId = targetNodeId.trim()
+        if (cleanId.isBlank() || !cleanId.startsWith("!")) {
+            android.util.Log.w("BattlefieldSync", "Skipped WIPE: invalid Node ID '$targetNodeId'")
+            return
+        }
+        val msg = "WIPE:$cleanId"
         android.util.Log.w("BattlefieldSync", "CRITICAL: Broadcasting Remote Wipe Command -> $msg")
         scope.launch {
             try {
                 val p = DataPacket(DataPacket.ID_BROADCAST, 0, msg)
                 radioController.sendMessage(p)
             } catch (e: Exception) {
-                android.util.Log.w("BattlefieldSync", "Skipped sending WIPE packet (radio disconnected): ${e.message}")
+                android.util.Log.w("BattlefieldSync", "Skipped sending WIPE packet: ${e.message}")
             }
         }
     }

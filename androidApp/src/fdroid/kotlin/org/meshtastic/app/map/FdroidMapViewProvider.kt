@@ -1461,8 +1461,17 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Remote Kill Comm. Confirmation Dialog ──
-        if (showKillConfirmDialog && selectedRemoteNodeId != null) {
-            val killTargetId = selectedRemoteNodeId
+        val killTargetKey = selectedRemoteNodeId
+        if (showKillConfirmDialog && killTargetKey != null) {
+            val targetNode = remember(killTargetKey, nodes) {
+                nodes.firstOrNull { node ->
+                    node.num.toString() == killTargetKey ||
+                            node.user?.id?.equals(killTargetKey, ignoreCase = true) == true
+                }
+            }
+            val targetHexId = targetNode?.user?.id?.trim().orEmpty()
+            val hasValidHexId = targetHexId.isNotBlank() && targetHexId.startsWith("!")
+
             AlertDialog(
                 onDismissRequest = { showKillConfirmDialog = false },
                 title = {
@@ -1475,6 +1484,7 @@ class FdroidMapViewProvider : MapViewProvider {
                 text = {
                     Text(
                         "Are you absolutely certain you want to kill communications for $selectedRemoteNodeName?\n\n" +
+                                "Target Node ID: ${if (hasValidHexId) targetHexId else "Unavailable (wait for node info)"}\n\n" +
                                 "This will transmit an over-the-air payload instruction. The target device will immediately clear local mission data tables, flush secure parameters, and completely lock execution authorization.",
                         color = Color.White
                     )
@@ -1484,11 +1494,18 @@ class FdroidMapViewProvider : MapViewProvider {
                     Button(
                         onClick = {
                             showKillConfirmDialog = false
-                            if (killTargetId != null) {
-                                battlefieldVm.sendRemoteWipe(killTargetId)
+                            if (hasValidHexId) {
+                                battlefieldVm.sendRemoteWipe(targetHexId)
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Node ID (!...) not available yet. Wait for node info and retry.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
                             }
                             selectedRemoteNodeId = null
                         },
+                        enabled = hasValidHexId,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C))
                     ) {
                         Text("EXECUTE WIPE", color = Color.White, fontWeight = FontWeight.Bold)
