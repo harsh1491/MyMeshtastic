@@ -94,6 +94,8 @@ import org.meshtastic.feature.messaging.component.MessageTopBar
 import org.meshtastic.feature.messaging.component.QuickChatRow
 import org.meshtastic.feature.messaging.component.ReplySnippet
 import org.meshtastic.feature.messaging.component.ScrollToBottomFab
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 
 private const val ROUNDED_CORNER_PERCENT = 100
 private const val MAX_LINES = 3
@@ -123,6 +125,9 @@ fun MessageScreen(
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboard.current
     val focusManager = LocalFocusManager.current
+    val permissions = LocalAccessPermissions.current
+    val canSendMessages = permissions.canSendMessages
+    val canInteractWithNodes = permissions.canInteractWithNodes
 
     val nodes by viewModel.nodeList.collectAsStateWithLifecycle()
     val ourNode by viewModel.ourNodeInfo.collectAsStateWithLifecycle()
@@ -143,6 +148,15 @@ fun MessageScreen(
     val filteredCount by viewModel.filteredCount.collectAsStateWithLifecycle()
     val showFiltered by viewModel.showFiltered.collectAsStateWithLifecycle()
     val filteringDisabled = contactSettings[contactKey]?.filteringDisabled ?: false
+
+    LaunchedEffect(canSendMessages) {
+        if (!canSendMessages) {
+            replyingToPacketId = null
+            showDeleteDialog = false
+            selectedMessageIds.value = emptySet()
+            focusManager.clearFocus()
+        }
+    }
 
     // Prevent the message TextField from stealing focus when the screen opens
     LaunchedEffect(contactKey) { focusManager.clearFocus() }
@@ -230,28 +244,44 @@ fun MessageScreen(
             fun handle(event: MessageScreenEvent) {
                 when (event) {
                     is MessageScreenEvent.SendMessage -> {
+                        if (!AccessControlState.permissions.canSendMessages) return
                         viewModel.sendMessage(event.text, contactKey, event.replyingToPacketId)
                         if (event.replyingToPacketId != null) replyingToPacketId = null
                         messageInputState.clearText()
                     }
 
-                    is MessageScreenEvent.SendReaction ->
+                    is MessageScreenEvent.SendReaction -> {
+                        if (!AccessControlState.permissions.canSendMessages) return
                         viewModel.sendReaction(event.emoji, event.messageId, contactKey)
+                    }
 
                     is MessageScreenEvent.DeleteMessages -> {
+                        if (!AccessControlState.permissions.canSendMessages) {
+                            selectedMessageIds.value = emptySet()
+                            showDeleteDialog = false
+                            return
+                        }
                         viewModel.deleteMessages(event.ids)
                         selectedMessageIds.value = emptySet()
                         showDeleteDialog = false
                     }
 
-                    is MessageScreenEvent.ClearUnreadCount ->
+                    is MessageScreenEvent.ClearUnreadCount -> {
+                        if (!AccessControlState.permissions.canSendMessages) return
                         viewModel.clearUnreadCount(contactKey, event.messageUuid, event.lastReadTimestamp)
+                    }
 
-                    is MessageScreenEvent.NodeDetails -> navigateToNodeDetails(event.node.num)
+                    is MessageScreenEvent.NodeDetails -> {
+                        if (!AccessControlState.permissions.canInteractWithNodes) return
+                        navigateToNodeDetails(event.node.num)
+                    }
 
                     is MessageScreenEvent.SetTitle -> viewModel.setTitle(event.title)
 
-                    is MessageScreenEvent.NavigateToNodeDetails -> navigateToNodeDetails(event.nodeNum)
+                    is MessageScreenEvent.NavigateToNodeDetails -> {
+                        if (!AccessControlState.permissions.canInteractWithNodes) return
+                        navigateToNodeDetails(event.nodeNum)
+                    }
 
                     MessageScreenEvent.NavigateBack -> onNavigateBack()
 
@@ -265,7 +295,7 @@ fun MessageScreen(
             ::handle
         }
 
-    if (showDeleteDialog) {
+    if (showDeleteDialog && canSendMessages) {
         DeleteMessageDialog(
             count = selectedMessageIds.value.size,
             onConfirm = { onEvent(MessageScreenEvent.DeleteMessages(selectedMessageIds.value.toList())) },
@@ -299,7 +329,9 @@ fun MessageScreen(
                                 onEvent(MessageScreenEvent.CopyToClipboard(copiedText))
                             }
 
-                            MessageMenuAction.Delete -> showDeleteDialog = true
+                            MessageMenuAction.Delete -> if (AccessControlState.permissions.canSendMessages) {
+                                showDeleteDialog = true
+                            }
 
                             MessageMenuAction.Dismiss -> selectedMessageIds.value = emptySet()
 
@@ -326,50 +358,73 @@ fun MessageScreen(
                     channels = channels,
                     channelIndexParam = channelIndex,
                     showQuickChat = showQuickChat,
-                    onToggleQuickChat = viewModel::toggleShowQuickChat,
-                    onNavigateToQuickChatOptions = navigateToQuickChatOptions,
+                    onToggleQuickChat = {
+                        if (AccessControlState.permissions.canSendMessages) viewModel.toggleShowQuickChat()
+                    },
+                    onNavigateToQuickChatOptions = {
+                        if (AccessControlState.permissions.canSendMessages) navigateToQuickChatOptions()
+                    },
                     filteringDisabled = filteringDisabled,
                     onToggleFilteringDisabled = {
-                        viewModel.setContactFilteringDisabled(contactKey, !filteringDisabled)
+                        if (AccessControlState.permissions.canEditSettings) {
+                            viewModel.setContactFilteringDisabled(contactKey, !filteringDisabled)
+                        }
                     },
                     filteredCount = filteredCount,
                     showFiltered = showFiltered,
                     onToggleShowFiltered = viewModel::toggleShowFiltered,
-                    onNavigateToFilterSettings = navigateToFilterSettings,
+                    onNavigateToFilterSettings = {
+                        if (AccessControlState.permissions.canSeeAllSettings) navigateToFilterSettings()
+                    },
                 )
             }
         },
         bottomBar = {
-            Column {
-                AnimatedVisibility(visible = showQuickChat) {
-                    QuickChatRow(
-                        enabled = connectionState is ConnectionState.Connected,
-                        actions = quickChatActions,
-                        onClick = { action ->
-                            handleQuickChatAction(
-                                action = action,
-                                messageInputState = messageInputState,
-                                onSendMessage = { text -> onEvent(MessageScreenEvent.SendMessage(text)) },
-                            )
+            if (canSendMessages) {
+                Column {
+                    AnimatedVisibility(visible = showQuickChat) {
+                        QuickChatRow(
+                            enabled = connectionState is ConnectionState.Connected,
+                            actions = quickChatActions,
+                            onClick = { action ->
+                                handleQuickChatAction(
+                                    action = action,
+                                    messageInputState = messageInputState,
+                                    onSendMessage = { text -> onEvent(MessageScreenEvent.SendMessage(text)) },
+                                )
+                            },
+                        )
+                    }
+                    ReplySnippet(
+                        originalMessage = originalMessage,
+                        onClearReply = { replyingToPacketId = null },
+                        ourNode = ourNode,
+                    )
+                    MessageInput(
+                        isEnabled = connectionState is ConnectionState.Connected,
+                        isHomoglyphEncodingEnabled = homoglyphEncodingEnabled,
+                        textFieldState = messageInputState,
+                        onSendMessage = {
+                            val messageText = messageInputState.text.toString().trim { it.isWhitespace() }
+                            if (messageText.isNotEmpty()) {
+                                onEvent(MessageScreenEvent.SendMessage(messageText, replyingToPacketId))
+                            }
                         },
                     )
                 }
-                ReplySnippet(
-                    originalMessage = originalMessage,
-                    onClearReply = { replyingToPacketId = null },
-                    ourNode = ourNode,
-                )
-                MessageInput(
-                    isEnabled = connectionState is ConnectionState.Connected,
-                    isHomoglyphEncodingEnabled = homoglyphEncodingEnabled,
-                    textFieldState = messageInputState,
-                    onSendMessage = {
-                        val messageText = messageInputState.text.toString().trim { it.isWhitespace() }
-                        if (messageText.isNotEmpty()) {
-                            onEvent(MessageScreenEvent.SendMessage(messageText, replyingToPacketId))
-                        }
-                    },
-                )
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Text(
+                        text = "Read-only in View mode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    )
+                }
             }
         },
     ) { paddingValues ->
@@ -391,16 +446,38 @@ fun MessageScreen(
                     filteringDisabled = filteringDisabled,
                 ),
                 handlers =
-                MessageListHandlers(
-                    onUnreadChanged = { messageUuid, timestamp ->
-                        onEvent(MessageScreenEvent.ClearUnreadCount(messageUuid, timestamp))
-                    },
-                    onSendReaction = { emoji, id -> onEvent(MessageScreenEvent.SendReaction(emoji, id)) },
-                    onClickChip = { onEvent(MessageScreenEvent.NodeDetails(it)) },
-                    onDeleteMessages = { viewModel.deleteMessages(it) },
-                    onSendMessage = { text, key -> viewModel.sendMessage(text, key) },
-                    onReply = { message -> replyingToPacketId = message?.packetId },
-                ),
+                    MessageListHandlers(
+                        onUnreadChanged = { messageUuid, timestamp ->
+                            if (canSendMessages) {
+                                onEvent(MessageScreenEvent.ClearUnreadCount(messageUuid, timestamp))
+                            }
+                        },
+                        onSendReaction = { emoji, id ->
+                            if (canSendMessages) {
+                                onEvent(MessageScreenEvent.SendReaction(emoji, id))
+                            }
+                        },
+                        onClickChip = {
+                            if (canInteractWithNodes) {
+                                onEvent(MessageScreenEvent.NodeDetails(it))
+                            }
+                        },
+                        onDeleteMessages = {
+                            if (canSendMessages) {
+                                viewModel.deleteMessages(it)
+                            }
+                        },
+                        onSendMessage = { text, key ->
+                            if (canSendMessages) {
+                                viewModel.sendMessage(text, key)
+                            }
+                        },
+                        onReply = { message ->
+                            if (canSendMessages) {
+                                replyingToPacketId = message?.packetId
+                            }
+                        },
+                    ),
                 quickEmojis = viewModel.frequentEmojis,
             )
             // Show FAB if we can scroll towards the newest messages (index 0).

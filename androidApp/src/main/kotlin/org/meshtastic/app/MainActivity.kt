@@ -115,6 +115,11 @@ import kotlinx.coroutines.launch
 
 import kotlinx.coroutines.delay
 
+import androidx.compose.runtime.remember
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.AccessPermissions
+import org.meshtastic.core.ui.util.LocalAccessPermissions
+
 
 class MainActivity : AppCompatActivity() {
     private val model: UIViewModel by viewModel()
@@ -288,7 +293,7 @@ class MainActivity : AppCompatActivity() {
 
                         if (!StanAuthManager.isAuthenticated) {
                             StanLoginScreen(
-                                onLoginSuccess = { StanAuthManager.login(this@MainActivity) },
+                                onLoginSuccess = { /* StanAuthManager.login(context, role) already ran inside StanLoginScreen */ },
                             )
                         } else {
                             val appIntroCompleted by model.appIntroCompleted.collectAsStateWithLifecycle()
@@ -338,7 +343,10 @@ class MainActivity : AppCompatActivity() {
     @Composable
     private fun AppCompositionLocals(content: @Composable () -> Unit) {
         val eventEdition by model.eventEdition.collectAsStateWithLifecycle()
+        val accessRole by AccessControlState.roleFlow.collectAsStateWithLifecycle()
+        val accessPermissions = remember(accessRole) { AccessPermissions.forRole(accessRole) }
         CompositionLocalProvider(
+            LocalAccessPermissions provides accessPermissions,
             LocalEventBranding provides eventEdition,
             LocalBarcodeScannerProvider provides { onResult -> rememberBarcodeScanner(onResult) },
             LocalNfcScannerProvider provides { onResult, onDisabled -> NfcScannerEffect(onResult, onDisabled) },

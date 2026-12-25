@@ -61,6 +61,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.runtime.LaunchedEffect
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
+
 internal data class MissionDbOption(
     val fileName: String,
     val source: String, // "STAGING" or "DOWNLOADS"
@@ -162,6 +166,13 @@ class MissionRecorderController internal constructor(
         source: String = "",
         uri: String = "",
     ) {
+
+        if (action != "STOP" && !AccessControlState.permissions.canRecordMission) {
+            Toast.makeText(appContext, "View-only mode: recording disabled.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+
         runCatching {
             val nextSeq = maxOf(System.currentTimeMillis(), recorderPrefs.getLong("cmd_seq", 0L) + 1L)
             recorderPrefs.edit()
@@ -217,6 +228,38 @@ fun MissionRecorderNavAction(
     controller: MissionRecorderController,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+
+    val permissions = LocalAccessPermissions.current
+    if (!permissions.canRecordMission) {
+        val badgeColor = colorScheme.onSurfaceVariant
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .border(BorderStroke(1.dp, badgeColor.copy(alpha = 0.6f)), RoundedCornerShape(2.dp))
+                    .padding(horizontal = if (isCompactDock) 8.dp else 4.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isCompactDock) "VIEW ONLY" else "VIEW",
+                    color = badgeColor,
+                    fontSize = if (isCompactDock) 10.sp else 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.7.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
+
+
     val isRecording = controller.isRecording
     val recordedCount = controller.recordedCount
 
@@ -335,6 +378,17 @@ fun MissionRecorderNavAction(
 @Composable
 fun MissionRecorderDialogs(controller: MissionRecorderController) {
     val colorScheme = MaterialTheme.colorScheme
+
+    val permissions = LocalAccessPermissions.current
+    LaunchedEffect(permissions.canRecordMission) {
+        if (!permissions.canRecordMission) {
+            controller.showStartOptionsDialog = false
+            controller.showCreateDialog = false
+            controller.showSelectDialog = false
+            controller.isLoadingList = false
+        }
+    }
+    if (!permissions.canRecordMission) return
 
     // ── Dialog 1: Choose Create vs Select Mission ──
     if (controller.showStartOptionsDialog) {

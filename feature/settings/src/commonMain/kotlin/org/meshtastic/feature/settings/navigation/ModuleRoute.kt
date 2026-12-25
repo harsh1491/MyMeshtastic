@@ -205,8 +205,9 @@ enum class ModuleRoute(
             return entries.filter {
                 val excludedModules = metadata?.excluded_modules ?: 0
                 val isExcluded = (excludedModules and it.bitfield) != 0
-                !isExcluded && it.isSupported(capabilities) && it.isApplicable(role)
+                it != TAK && !isExcluded && it.isSupported(capabilities) && it.isApplicable(role)
             }
         }
     }
+
 }

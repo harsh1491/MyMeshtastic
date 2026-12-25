@@ -15,6 +15,7 @@ import org.koin.core.annotation.Single
 import org.meshtastic.core.model.DataPacket
 import org.meshtastic.core.model.RadioController
 import org.meshtastic.core.prefs.BattlefieldPrefs
+import org.meshtastic.core.ui.util.AccessControlState
 
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -42,6 +43,7 @@ class BattlefieldViewModel(
 
 
     fun setDroneAlarmEnabled(enabled: Boolean) {
+        if (!AccessControlState.permissions.canEditSettings) return
         _droneAlarmEnabled.value = enabled
         sharedPrefs.edit().putBoolean("drone_alarm_sound", enabled).apply()
         android.util.Log.d("BattlefieldSync", "Drone alarm sound preference updated: $enabled")
@@ -55,10 +57,16 @@ class BattlefieldViewModel(
         _nodeUnitTypes.value = _nodeUnitTypes.value + (nodeId to currentType)
     }
 
-    fun setOperationId(value: String) = prefs.setOperationId(value)
-    fun setMissionId(value: String) = prefs.setMissionId(value)
-
+    fun setOperationId(value: String) {
+        if (!AccessControlState.permissions.canEditBattlefieldConfig) return
+        prefs.setOperationId(value)
+    }
+    fun setMissionId(value: String) {
+        if (!AccessControlState.permissions.canEditBattlefieldConfig) return
+        prefs.setMissionId(value)
+    }
     fun setUnitTypeCode(code: String) {
+        if (!AccessControlState.permissions.canEditBattlefieldConfig) return
         android.util.Log.d("MarkerFix", "setUnitTypeCode called: $code, myNodeId=$myNodeId")
         prefs.setUnitTypeCode(code)
     }
@@ -119,6 +127,13 @@ class BattlefieldViewModel(
 
 
     fun sendRemoteWipe(targetNodeId: String) {
+        if (!AccessControlState.permissions.canRemoteWipe) {
+            android.util.Log.w(
+                "BattlefieldSync",
+                "Skipped WIPE: role ${AccessControlState.currentRole.name} is not allowed",
+            )
+            return
+        }
         val cleanId = targetNodeId.trim()
         if (cleanId.isBlank() || !cleanId.startsWith("!")) {
             android.util.Log.w("BattlefieldSync", "Skipped WIPE: invalid Node ID '$targetNodeId'")

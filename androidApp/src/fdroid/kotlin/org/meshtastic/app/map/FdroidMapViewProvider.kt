@@ -71,6 +71,8 @@ import org.maplibre.android.maps.Style
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.MyLocation
 import org.meshtastic.core.ui.util.MapViewProvider
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 
 enum class MapInteractionMode { NONE, DRAW_ZONE, DELETE_ZONE }
 enum class OnlineLayerType { STREET, SATELLITE, TERRAIN, HYBRID }
@@ -173,6 +175,8 @@ class FdroidMapViewProvider : MapViewProvider {
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val coroutineScope = rememberCoroutineScope()
+        val permissions = LocalAccessPermissions.current
+        val currentPermissions by rememberUpdatedState(permissions)
 
         MapLibre.getInstance(context)
 
@@ -201,6 +205,29 @@ class FdroidMapViewProvider : MapViewProvider {
         var showActionMenu by remember { mutableStateOf(false) }
         var isInterrogationDialog by remember { mutableStateOf(false) }
         var showKillConfirmDialog by remember { mutableStateOf(false) }
+
+        LaunchedEffect(permissions.canManageZones, permissions.canInteractWithNodes, permissions.canRemoteWipe) {
+            if (!permissions.canManageZones) {
+                if (interactionMode != MapInteractionMode.NONE) {
+                    interactionMode = MapInteractionMode.NONE
+                }
+                mapLibreMap?.let { MapLibreHelper.clearPreviewZone(it) }
+                isDrawingZone = false
+                showColorPicker = false
+                showDeleteConfirm = false
+                pendingZoneCenter = null
+                zoneToDelete = null
+            }
+            if (!permissions.canInteractWithNodes) {
+                showActionMenu = false
+                showKillConfirmDialog = false
+                selectedRemoteNodeId = null
+                quickMessageText = ""
+            }
+            if (!permissions.canRemoteWipe) {
+                showKillConfirmDialog = false
+            }
+        }
 
         // Memory for entry/exit detection
         val previousZonePresence = remember { mutableMapOf<String, Set<String>>() }
@@ -682,6 +709,9 @@ class FdroidMapViewProvider : MapViewProvider {
 
                             // Marker Click Listener for Action Selection Menu
                             map.setOnMarkerClickListener { marker ->
+                                if (!currentPermissions.canInteractWithNodes) {
+                                    return@setOnMarkerClickListener true
+                                }
                                 val nodeId = marker.snippet?.replace("Node: ", "") ?: return@setOnMarkerClickListener false
                                 val myNodeNum = mapViewModel.myNodeInfo.value?.myNodeNum?.toString()
 
@@ -698,6 +728,7 @@ class FdroidMapViewProvider : MapViewProvider {
 
                             // Click listener for DELETE mode
                             map.addOnMapClickListener { latLng ->
+                                if (!currentPermissions.canManageZones) return@addOnMapClickListener false
                                 when (interactionMode) {
                                     MapInteractionMode.DELETE_ZONE -> {
                                         val zone = zoneViewModel.getLocalZoneAtPoint(
@@ -749,7 +780,7 @@ class FdroidMapViewProvider : MapViewProvider {
 
                         // Touch interceptor for DRAW mode
                         setOnTouchListener { _, event ->
-                            if (interactionMode == MapInteractionMode.DRAW_ZONE) {
+                            if (currentPermissions.canManageZones && interactionMode == MapInteractionMode.DRAW_ZONE) {
                                 zoneTouchHandler?.onTouch(event) ?: false
                             } else {
                                 false
@@ -978,43 +1009,45 @@ class FdroidMapViewProvider : MapViewProvider {
             }
 
             // ── Bottom Left: Zone buttons ──
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        interactionMode =
-                            if (interactionMode == MapInteractionMode.DELETE_ZONE)
-                                MapInteractionMode.NONE
-                            else MapInteractionMode.DELETE_ZONE
-                    },
-                    shape = CircleShape,
-                    containerColor = if (interactionMode == MapInteractionMode.DELETE_ZONE)
-                        Color(0xFFE53935) else Color.White
+            if (permissions.canManageZones) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("🗑", fontSize = 20.sp)
-                }
+                    FloatingActionButton(
+                        onClick = {
+                            interactionMode =
+                                if (interactionMode == MapInteractionMode.DELETE_ZONE)
+                                    MapInteractionMode.NONE
+                                else MapInteractionMode.DELETE_ZONE
+                        },
+                        shape = CircleShape,
+                        containerColor = if (interactionMode == MapInteractionMode.DELETE_ZONE)
+                            Color(0xFFE53935) else Color.White
+                    ) {
+                        Text("🗑", fontSize = 20.sp)
+                    }
 
-                FloatingActionButton(
-                    onClick = {
-                        interactionMode =
-                            if (interactionMode == MapInteractionMode.DRAW_ZONE)
-                                MapInteractionMode.NONE
-                            else MapInteractionMode.DRAW_ZONE
-                    },
-                    shape = CircleShape,
-                    containerColor = if (interactionMode == MapInteractionMode.DRAW_ZONE)
-                        Color(0xFF43A047) else Color.White
-                ) {
-                    Text(
-                        "⬤",
-                        fontSize = 20.sp,
-                        color = if (interactionMode == MapInteractionMode.DRAW_ZONE)
-                            Color.White else Color(0xFF43A047)
-                    )
+                    FloatingActionButton(
+                        onClick = {
+                            interactionMode =
+                                if (interactionMode == MapInteractionMode.DRAW_ZONE)
+                                    MapInteractionMode.NONE
+                                else MapInteractionMode.DRAW_ZONE
+                        },
+                        shape = CircleShape,
+                        containerColor = if (interactionMode == MapInteractionMode.DRAW_ZONE)
+                            Color(0xFF43A047) else Color.White
+                    ) {
+                        Text(
+                            "⬤",
+                            fontSize = 20.sp,
+                            color = if (interactionMode == MapInteractionMode.DRAW_ZONE)
+                                Color.White else Color(0xFF43A047)
+                        )
+                    }
                 }
             }
 
@@ -1042,7 +1075,7 @@ class FdroidMapViewProvider : MapViewProvider {
             }
 
 
-            if (interactionMode != MapInteractionMode.NONE) {
+            if (permissions.canManageZones && interactionMode != MapInteractionMode.NONE) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1066,7 +1099,7 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Color Picker Dialog ──
-        if (showColorPicker) {
+        if (showColorPicker && permissions.canManageZones) {
             AlertDialog(
                 onDismissRequest = { showColorPicker = false },
                 title = { Text("Choose Zone Color") },
@@ -1083,6 +1116,10 @@ class FdroidMapViewProvider : MapViewProvider {
                             }
                             Button(
                                 onClick = {
+                                    if (!AccessControlState.permissions.canManageZones) {
+                                        showColorPicker = false
+                                        return@Button
+                                    }
                                     pendingZoneCenter?.let { center ->
                                         val newZone = MapZone(
                                             centerLat = center.latitude,
@@ -1111,7 +1148,7 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Delete Confirmation Dialog ──
-        if (showDeleteConfirm) {
+    if (showDeleteConfirm && permissions.canManageZones) {
             AlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
                 title = { Text("Delete Zone?") },
@@ -1119,6 +1156,11 @@ class FdroidMapViewProvider : MapViewProvider {
                 confirmButton = {
                     Button(
                         onClick = {
+                            if (!AccessControlState.permissions.canManageZones) {
+                                showDeleteConfirm = false
+                                zoneToDelete = null
+                                return@Button
+                            }
                             val zone = zoneToDelete
                             if (zone != null) {
                                 zoneViewModel.deleteZone(zone.id)
@@ -1143,7 +1185,7 @@ class FdroidMapViewProvider : MapViewProvider {
         }
 
         // ── Tactical Action Selection Menu ──
-        if (showActionMenu && selectedRemoteNodeId != null) {
+    if (showActionMenu && selectedRemoteNodeId != null && permissions.canInteractWithNodes) {
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = {
                     showActionMenu = false
@@ -1173,58 +1215,71 @@ class FdroidMapViewProvider : MapViewProvider {
 
                         HorizontalDivider(color = Color(0xFF2E4035), thickness = 1.dp)
 
-                        Button(
-                            onClick = {
-                                isInterrogationDialog = false
-                                showActionMenu = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
-                            shape = RoundedCornerShape(2.dp)
-                        ) {
-                            Text("1. MESSAGE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        if (permissions.canSendQuickDmAndInterrogate) {
+                            Button(
+                                onClick = {
+                                    isInterrogationDialog = false
+                                    showActionMenu = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
+                                shape = RoundedCornerShape(2.dp)
+                            ) {
+                                Text("1. MESSAGE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
+                            }
 
-                        Button(
-                            onClick = {
-                                val targetId = selectedRemoteNodeId
-                                if (targetId != null) {
-                                    coroutineScope.launch {
-                                        repeat(5) { burstIndex ->
-                                            mapViewModel.sendDirectMessage(targetId, "INTERROGATE")
-                                            android.util.Log.d("TacticalC2", "Burst payload [${burstIndex + 1}/5] pushed to radio stack.")
-                                            delay(3000)
+                            Button(
+                                onClick = {
+                                    val targetId = selectedRemoteNodeId
+                                    if (targetId != null) {
+                                        coroutineScope.launch {
+                                            repeat(5) { burstIndex ->
+                                                if (!AccessControlState.permissions.canSendQuickDmAndInterrogate) {
+                                                    return@launch
+                                                }
+                                                mapViewModel.sendDirectMessage(targetId, "INTERROGATE")
+                                                android.util.Log.d(
+                                                    "TacticalC2",
+                                                    "Burst payload [${burstIndex + 1}/5] pushed to radio stack.",
+                                                )
+                                                delay(3000)
+                                            }
+                                            android.util.Log.i(
+                                                "TacticalC2",
+                                                "Completed 5-sequence Interrogation burst transmission to node: $targetId",
+                                            )
                                         }
-                                        android.util.Log.i("TacticalC2", "Completed 5-sequence Interrogation burst transmission to node: $targetId")
+
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Sending 5x Interrogation Command",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
                                     }
 
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "Sending 5x Interrogation Command",
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-
-                                showActionMenu = false
-                                selectedRemoteNodeId = null
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B0000)),
-                            shape = RoundedCornerShape(2.dp)
-                        ) {
-                            Text("2. INTERROGATE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
+                                    showActionMenu = false
+                                    selectedRemoteNodeId = null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B0000)),
+                                shape = RoundedCornerShape(2.dp)
+                            ) {
+                                Text("2. INTERROGATE UNIT", fontWeight = FontWeight.Bold, color = Color.White)
+                            }
                         }
 
-                        Button(
-                            onClick = {
-                                showActionMenu = false
-                                showKillConfirmDialog = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                            shape = RoundedCornerShape(2.dp)
-                        ) {
-                            Text("3. KILL COMM. UNIT", fontWeight = FontWeight.Bold, color = Color.White)
+                        if (permissions.canRemoteWipe) {
+                            Button(
+                                onClick = {
+                                    showActionMenu = false
+                                    showKillConfirmDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
+                                shape = RoundedCornerShape(2.dp)
+                            ) {
+                                Text("3. KILL COMM. UNIT", fontWeight = FontWeight.Bold, color = Color.White)
+                            }
                         }
 
                         TextButton(
@@ -1242,7 +1297,7 @@ class FdroidMapViewProvider : MapViewProvider {
 
         // ── Unified Tactical Dialog Engine ──
         val activeTargetId = selectedRemoteNodeId
-        if (activeTargetId != null && !showActionMenu) {
+        if (activeTargetId != null && !showActionMenu && permissions.canSendQuickDmAndInterrogate) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { selectedRemoteNodeId = null }) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
@@ -1462,7 +1517,7 @@ class FdroidMapViewProvider : MapViewProvider {
 
         // ── Remote Kill Comm. Confirmation Dialog ──
         val killTargetKey = selectedRemoteNodeId
-        if (showKillConfirmDialog && killTargetKey != null) {
+        if (showKillConfirmDialog && killTargetKey != null && permissions.canRemoteWipe) {
             val targetNode = remember(killTargetKey, nodes) {
                 nodes.firstOrNull { node ->
                     node.num.toString() == killTargetKey ||
@@ -1493,6 +1548,11 @@ class FdroidMapViewProvider : MapViewProvider {
                 confirmButton = {
                     Button(
                         onClick = {
+                            if (!AccessControlState.permissions.canRemoteWipe) {
+                                showKillConfirmDialog = false
+                                selectedRemoteNodeId = null
+                                return@Button
+                            }
                             showKillConfirmDialog = false
                             if (hasValidHexId) {
                                 battlefieldVm.sendRemoteWipe(targetHexId)

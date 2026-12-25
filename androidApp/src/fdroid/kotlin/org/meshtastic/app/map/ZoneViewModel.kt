@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.koin.core.annotation.Single
+import org.meshtastic.core.ui.util.AccessControlState
 
 @Single
 class ZoneViewModel : ViewModel() {
@@ -12,6 +13,7 @@ class ZoneViewModel : ViewModel() {
     val zones: StateFlow<List<MapZone>> = _zones.asStateFlow()
 
     fun addZone(zone: MapZone) {
+        if (!AccessControlState.permissions.canManageZones) return
         _zones.value = _zones.value + zone
     }
 
@@ -22,6 +24,7 @@ class ZoneViewModel : ViewModel() {
 
     // Only allows deletion of locally created zones
     fun deleteZone(zoneId: String): Boolean {
+        if (!AccessControlState.permissions.canManageZones) return false
         val zone = _zones.value.find { it.id == zoneId } ?: return false
         if (!zone.isLocal) return false  // cannot delete remote zones
         _zones.value = _zones.value.filter { it.id != zoneId }

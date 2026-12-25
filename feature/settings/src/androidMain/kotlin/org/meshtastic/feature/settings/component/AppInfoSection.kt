@@ -34,7 +34,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.acknowledgements
 import org.meshtastic.core.resources.app_notifications
 import org.meshtastic.core.resources.app_version
 import org.meshtastic.core.resources.info
@@ -44,17 +43,18 @@ import org.meshtastic.core.resources.modules_unlocked
 import org.meshtastic.core.resources.system_settings
 import org.meshtastic.core.ui.component.ListItem
 import org.meshtastic.core.ui.icon.AppSettingsAlt
-import org.meshtastic.core.ui.icon.ChevronRight
-import org.meshtastic.core.ui.icon.Info
 import org.meshtastic.core.ui.icon.Memory
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Notifications
 import org.meshtastic.core.ui.icon.WavingHand
 import org.meshtastic.core.ui.theme.AppTheme
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 import org.meshtastic.core.ui.util.showToast
 import kotlin.time.Duration.Companion.seconds
 
 /** Section displaying application information and related actions. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppInfoSection(
     appVersionName: String,
@@ -64,6 +64,7 @@ fun AppInfoSection(
     onNavigateToAbout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val canEdit = LocalAccessPermissions.current.canEditSettings
     val settingsLauncher =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.StartActivityForResult()) {}
 
@@ -72,64 +73,73 @@ fun AppInfoSection(
             text = stringResource(Res.string.intro_show),
             leadingIcon = MeshtasticIcons.WavingHand,
             trailingIcon = null,
+            enabled = canEdit,
         ) {
-            onShowAppIntro()
+            if (AccessControlState.permissions.canEditSettings) {
+                onShowAppIntro()
+            }
         }
 
         ListItem(
             text = stringResource(Res.string.app_notifications),
             leadingIcon = MeshtasticIcons.Notifications,
             trailingIcon = null,
+            enabled = canEdit,
         ) {
-            val intent =
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            if (AccessControlState.permissions.canEditSettings) {
+                runCatching {
+                    val intent =
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                    settingsLauncher.launch(intent)
                 }
-            settingsLauncher.launch(intent)
+            }
         }
 
         ListItem(
             text = stringResource(Res.string.system_settings),
             leadingIcon = MeshtasticIcons.AppSettingsAlt,
             trailingIcon = null,
+            enabled = canEdit,
         ) {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-            intent.data = Uri.fromParts("package", context.packageName, null)
-            settingsLauncher.launch(intent)
+            if (AccessControlState.permissions.canEditSettings) {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    intent.data = Uri.fromParts("package", context.packageName, null)
+                    settingsLauncher.launch(intent)
+                }
+            }
         }
-
-//        ListItem(
-//            text = stringResource(Res.string.acknowledgements),
-//            leadingIcon = MeshtasticIcons.Info,
-//            trailingIcon = MeshtasticIcons.ChevronRight,
-//        ) {
-//            onNavigateToAbout()
-//        }
 
         AppVersionButton(
             excludedModulesUnlocked = excludedModulesUnlocked,
             appVersionName = appVersionName,
+            enabled = canEdit,
             onUnlockExcludedModules = onUnlockExcludedModules,
         )
     }
 }
 
-private const val UNLOCK_CLICK_COUNT = 5 // Number of clicks required to unlock excluded modules.
-private const val UNLOCKED_CLICK_COUNT = 3 // Number of clicks before we toast that modules are already unlocked.
-private const val UNLOCK_TIMEOUT_SECONDS = 1 // Timeout in seconds to reset the click counter.
+private const val UNLOCK_CLICK_COUNT = 5
+private const val UNLOCKED_CLICK_COUNT = 3
+private const val UNLOCK_TIMEOUT_SECONDS = 1
 
 @Composable
 private fun AppVersionButton(
     excludedModulesUnlocked: Boolean,
     appVersionName: String,
+    enabled: Boolean,
     onUnlockExcludedModules: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var clickCount by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(clickCount) {
-        if (clickCount in 1..<UNLOCK_CLICK_COUNT) {
+    LaunchedEffect(clickCount, enabled) {
+        if (!enabled) {
+            clickCount = 0
+        } else if (clickCount in 1..<UNLOCK_CLICK_COUNT) {
             delay(UNLOCK_TIMEOUT_SECONDS.seconds)
             clickCount = 0
         }
@@ -140,7 +150,10 @@ private fun AppVersionButton(
         leadingIcon = MeshtasticIcons.Memory,
         supportingText = appVersionName,
         trailingIcon = null,
+        enabled = enabled,
     ) {
+        if (!AccessControlState.permissions.canEditSettings) return@ListItem
+
         clickCount = clickCount.inc().coerceIn(0, UNLOCK_CLICK_COUNT)
 
         when {

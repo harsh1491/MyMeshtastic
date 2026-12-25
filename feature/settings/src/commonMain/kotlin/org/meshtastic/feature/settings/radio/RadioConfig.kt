@@ -32,45 +32,37 @@ import org.meshtastic.core.navigation.FirmwareRoute
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.administration
 import org.meshtastic.core.resources.advanced_title
-import org.meshtastic.core.resources.backup_restore
 import org.meshtastic.core.resources.clean_node_database_title
 import org.meshtastic.core.resources.debug_panel
 import org.meshtastic.core.resources.device_configuration
-import org.meshtastic.core.resources.export_configuration
 import org.meshtastic.core.resources.factory_reset
 import org.meshtastic.core.resources.firmware_update_title
 import org.meshtastic.core.resources.ic_power_settings_new
 import org.meshtastic.core.resources.ic_restart_alt
 import org.meshtastic.core.resources.ic_restore
 import org.meshtastic.core.resources.ic_storage
-import org.meshtastic.core.resources.import_configuration
 import org.meshtastic.core.resources.message_device_managed
 import org.meshtastic.core.resources.module_settings
 import org.meshtastic.core.resources.nodedb_reset
 import org.meshtastic.core.resources.radio_configuration
 import org.meshtastic.core.resources.reboot
 import org.meshtastic.core.resources.shutdown
-import org.meshtastic.core.resources.tak_server
 import org.meshtastic.core.ui.component.ListItem
-import org.meshtastic.core.ui.icon.AdminPanelSettings
 import org.meshtastic.core.ui.icon.AppSettingsAlt
 import org.meshtastic.core.ui.icon.BugReport
 import org.meshtastic.core.ui.icon.ChevronRight
 import org.meshtastic.core.ui.icon.CleaningServices
-import org.meshtastic.core.ui.icon.Download
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Settings
 import org.meshtastic.core.ui.icon.SystemUpdate
-import org.meshtastic.core.ui.icon.Upload
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
+import org.meshtastic.feature.settings.TacticalRadioOptionsSection
 import org.meshtastic.feature.settings.component.ExpressiveSection
 import org.meshtastic.feature.settings.navigation.ConfigRoute
 
-import org.meshtastic.feature.settings.TacticalRadioOptionsSection
-import org.meshtastic.feature.settings.component.ExpressiveSection
-//import org.meshtastic.feature.settings.navigation.ConfigRoute
-
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun RadioConfigItemList(
     state: RadioConfigState,
@@ -81,41 +73,55 @@ fun RadioConfigItemList(
     onExport: () -> Unit = {},
     onNavigate: (Route) -> Unit,
 ) {
+    val permissions = LocalAccessPermissions.current
+    val canSeeAll = permissions.canSeeAllSettings
     val enabled = state.connected && !state.responseState.isWaiting() && !isManaged
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RadioConfigSection(isManaged, enabled, onRouteClick)
-        DeviceConfigSection(isManaged, enabled, onNavigate)
-        ModuleSettingsSection(isManaged, enabled, onNavigate)
+        RadioConfigSection(
+            isManaged = isManaged,
+            enabled = enabled,
+            showAllRoutes = canSeeAll,
+            onRouteClick = onRouteClick,
+        )
 
-        if (state.isLocal) {
-            BackupRestoreSection(isManaged, enabled, onImport, onExport)
-        }
+        if (canSeeAll) {
+            DeviceConfigSection(isManaged, enabled, onNavigate)
+            ModuleSettingsSection(isManaged, enabled, onNavigate)
 
-        AdministrationSection(enabled, onNavigate)
-
-        if (state.isLocal) {
-            AdvancedSection(isManaged, isOtaCapable, enabled, onNavigate)
+            if (state.isLocal) {
+                AdvancedSection(isManaged, isOtaCapable, enabled, onNavigate)
+            }
         }
     }
 }
 
 @Composable
-private fun RadioConfigSection(isManaged: Boolean, enabled: Boolean, onRouteClick: (Enum<*>) -> Unit) {
+private fun RadioConfigSection(
+    isManaged: Boolean,
+    enabled: Boolean,
+    showAllRoutes: Boolean,
+    onRouteClick: (Enum<*>) -> Unit,
+) {
     ExpressiveSection(title = stringResource(Res.string.radio_configuration)) {
         if (isManaged) {
             ManagedMessage()
         }
-        ConfigRoute.radioConfigRoutes.forEach {
-            ListItem(
-                text = stringResource(it.title),
-                leadingIcon = it.icon?.let { res -> vectorResource(res) },
-                enabled = enabled,
-            ) {
-                onRouteClick(it)
+        if (showAllRoutes) {
+            ConfigRoute.radioConfigRoutes.forEach {
+                ListItem(
+                    text = stringResource(it.title),
+                    leadingIcon = it.icon?.let { res -> vectorResource(res) },
+                    enabled = enabled,
+                ) {
+                    if (AccessControlState.permissions.canSeeAllSettings) {
+                        onRouteClick(it)
+                    }
+                }
             }
         }
 
+        // Kept visible across Admin, Soldier, and View (read-only gating lives inside this section)
         TacticalRadioOptionsSection()
     }
 }
@@ -132,7 +138,9 @@ private fun DeviceConfigSection(isManaged: Boolean, enabled: Boolean, onNavigate
             trailingIcon = MeshtasticIcons.ChevronRight,
             enabled = enabled,
         ) {
-            onNavigate(SettingsRoute.DeviceConfiguration)
+            if (AccessControlState.permissions.canSeeAllSettings) {
+                onNavigate(SettingsRoute.DeviceConfiguration)
+            }
         }
     }
 }
@@ -149,46 +157,9 @@ private fun ModuleSettingsSection(isManaged: Boolean, enabled: Boolean, onNaviga
             trailingIcon = MeshtasticIcons.ChevronRight,
             enabled = enabled,
         ) {
-            onNavigate(SettingsRoute.ModuleConfiguration)
-        }
-    }
-}
-
-@Composable
-private fun BackupRestoreSection(isManaged: Boolean, enabled: Boolean, onImport: () -> Unit, onExport: () -> Unit) {
-    ExpressiveSection(title = stringResource(Res.string.backup_restore)) {
-        if (isManaged) {
-            ManagedMessage()
-        }
-
-        ListItem(
-            text = stringResource(Res.string.import_configuration),
-            leadingIcon = MeshtasticIcons.Download,
-            enabled = enabled,
-            onClick = onImport,
-        )
-        ListItem(
-            text = stringResource(Res.string.export_configuration),
-            leadingIcon = MeshtasticIcons.Upload,
-            enabled = enabled,
-            onClick = onExport,
-        )
-    }
-}
-
-@Composable
-private fun AdministrationSection(enabled: Boolean, onNavigate: (Route) -> Unit) {
-    ExpressiveSection(title = stringResource(Res.string.administration)) {
-        ListItem(
-            text = stringResource(Res.string.administration),
-            leadingIcon = MeshtasticIcons.AdminPanelSettings,
-            trailingIcon = MeshtasticIcons.ChevronRight,
-            leadingIconTint = MaterialTheme.colorScheme.error,
-            textColor = MaterialTheme.colorScheme.error,
-            trailingIconTint = MaterialTheme.colorScheme.error,
-            enabled = enabled,
-        ) {
-            onNavigate(SettingsRoute.Administration)
+            if (AccessControlState.permissions.canSeeAllSettings) {
+                onNavigate(SettingsRoute.ModuleConfiguration)
+            }
         }
     }
 }
@@ -205,7 +176,11 @@ private fun AdvancedSection(isManaged: Boolean, isOtaCapable: Boolean, enabled: 
                 text = stringResource(Res.string.firmware_update_title),
                 leadingIcon = MeshtasticIcons.SystemUpdate,
                 enabled = enabled,
-                onClick = { onNavigate(FirmwareRoute.FirmwareUpdate) },
+                onClick = {
+                    if (AccessControlState.permissions.canSeeAllSettings) {
+                        onNavigate(FirmwareRoute.FirmwareUpdate)
+                    }
+                },
             )
         }
 
@@ -213,21 +188,22 @@ private fun AdvancedSection(isManaged: Boolean, isOtaCapable: Boolean, enabled: 
             text = stringResource(Res.string.clean_node_database_title),
             leadingIcon = MeshtasticIcons.CleaningServices,
             enabled = enabled,
-            onClick = { onNavigate(SettingsRoute.CleanNodeDb) },
-        )
-
-        ListItem(
-            text = stringResource(Res.string.tak_server),
-            leadingIcon = MeshtasticIcons.Settings,
-            enabled = enabled,
-            onClick = { onNavigate(SettingsRoute.TakServer) },
+            onClick = {
+                if (AccessControlState.permissions.canSeeAllSettings) {
+                    onNavigate(SettingsRoute.CleanNodeDb)
+                }
+            },
         )
 
         ListItem(
             text = stringResource(Res.string.debug_panel),
             leadingIcon = MeshtasticIcons.BugReport,
             enabled = enabled,
-            onClick = { onNavigate(SettingsRoute.DebugPanel) },
+            onClick = {
+                if (AccessControlState.permissions.canSeeAllSettings) {
+                    onNavigate(SettingsRoute.DebugPanel)
+                }
+            },
         )
     }
 }

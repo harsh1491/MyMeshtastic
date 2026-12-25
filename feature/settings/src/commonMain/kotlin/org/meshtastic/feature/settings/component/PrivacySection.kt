@@ -73,9 +73,9 @@ fun PrivacySection(
             onClick = { onToggleLocation(!provideLocation) },
         )
 
-        // Hidden in STAN: Compact encoding for Cyrillic
-        if (IS_STAN_CONFIG) {
-            HomoglyphSetting(homoglyphEncodingEnabled = homoglyphEnabled, onToggle = onToggleHomoglyph)
-        }
+//        // Hidden in STAN: Compact encoding for Cyrillic
+//        if (IS_STAN_CONFIG) {
+//            HomoglyphSetting(homoglyphEncodingEnabled = homoglyphEnabled, onToggle = onToggleHomoglyph)
+//        }
     }
 }

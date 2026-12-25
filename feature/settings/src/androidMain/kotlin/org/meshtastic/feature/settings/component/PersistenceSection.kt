@@ -16,33 +16,22 @@
  */
 package org.meshtastic.feature.settings.component
 
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity.RESULT_OK
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import org.jetbrains.compose.resources.stringResource
-import org.meshtastic.core.common.util.nowMillis
-import org.meshtastic.core.common.util.toDate
-import org.meshtastic.core.common.util.toInstant
 import org.meshtastic.core.database.DatabaseConstants
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.app_settings
 import org.meshtastic.core.resources.device_db_cache_limit
 import org.meshtastic.core.resources.device_db_cache_limit_summary
-import org.meshtastic.core.resources.export_data_csv
-import org.meshtastic.core.resources.save_rangetest
 import org.meshtastic.core.ui.component.DropDownPreference
-import org.meshtastic.core.ui.component.ListItem
-import org.meshtastic.core.ui.icon.MeshtasticIcons
-import org.meshtastic.core.ui.icon.Output
 import org.meshtastic.core.ui.theme.AppTheme
-import java.text.SimpleDateFormat
-import java.util.Locale
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 
-/** Section for settings related to data persistence and exports. */
+/** Section for settings related to data persistence. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PersistenceSection(
     cacheLimit: Int,
@@ -50,21 +39,7 @@ fun PersistenceSection(
     nodeShortName: String,
     onExportData: (android.net.Uri) -> Unit,
 ) {
-    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(nowMillis.toInstant().toDate())
-
-    val exportRangeTestLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) {
-                it.data?.data?.let { uri -> onExportData(uri) }
-            }
-        }
-
-    val exportDataLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) {
-                it.data?.data?.let { uri -> onExportData(uri) }
-            }
-        }
+    val canEdit = LocalAccessPermissions.current.canEditSettings
 
     ExpressiveSection(title = stringResource(Res.string.app_settings)) {
         val cacheItems = remember {
@@ -72,40 +47,16 @@ fun PersistenceSection(
         }
         DropDownPreference(
             title = stringResource(Res.string.device_db_cache_limit),
-            enabled = true,
+            enabled = canEdit,
             items = cacheItems,
             selectedItem = cacheLimit.toLong(),
-            onItemSelected = { selected -> onSetCacheLimit(selected.toInt()) },
+            onItemSelected = { selected ->
+                if (AccessControlState.permissions.canEditSettings) {
+                    onSetCacheLimit(selected.toInt())
+                }
+            },
             summary = stringResource(Res.string.device_db_cache_limit_summary),
         )
-
-        ListItem(
-            text = stringResource(Res.string.save_rangetest),
-            leadingIcon = MeshtasticIcons.Output,
-            trailingIcon = null,
-        ) {
-            val intent =
-                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/csv"
-                    putExtra(Intent.EXTRA_TITLE, "Meshtastic_rangetest_${nodeShortName}_$timestamp.csv")
-                }
-            exportRangeTestLauncher.launch(intent)
-        }
-
-        ListItem(
-            text = stringResource(Res.string.export_data_csv),
-            leadingIcon = MeshtasticIcons.Output,
-            trailingIcon = null,
-        ) {
-            val intent =
-                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/csv"
-                    putExtra(Intent.EXTRA_TITLE, "Meshtastic_datalog_${nodeShortName}_$timestamp.csv")
-                }
-            exportDataLauncher.launch(intent)
-        }
     }
 }
 

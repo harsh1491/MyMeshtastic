@@ -12,6 +12,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,43 +25,70 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 
 private val DangerRed = Color(0xFFB71C1C)
 private val DangerRedLight = Color(0xFFE53935)
 
 @Composable
 fun EmergencyWipeSection() {
+    val canWipe = LocalAccessPermissions.current.canTriggerLocalWipe
     var showConfirmDialog by remember { mutableStateOf(false) }
     var showFinalConfirmDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val wipeManager: EmergencyWipeHandler = koinInject()
 
+    LaunchedEffect(canWipe) {
+        if (!canWipe) {
+            showConfirmDialog = false
+            showFinalConfirmDialog = false
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1A0000)),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, DangerRed)
+        border = BorderStroke(1.dp, if (canWipe) DangerRed else DangerRed.copy(alpha = 0.4f))
     ) {
         Button(
-            onClick = { showConfirmDialog = true },
+            onClick = {
+                if (AccessControlState.permissions.canTriggerLocalWipe) {
+                    showConfirmDialog = true
+                }
+            },
+            enabled = canWipe,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (canWipe) 16.dp else 6.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = DangerRed,
+                disabledContainerColor = DangerRed.copy(alpha = 0.35f),
+                disabledContentColor = Color.White.copy(alpha = 0.5f),
+            ),
             shape = RoundedCornerShape(8.dp)
         ) {
             Text(
                 text = "⚠ EMERGENCY DATA WIPE",
-                color = Color.White,
+                color = if (canWipe) Color.White else Color.White.copy(alpha = 0.5f),
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 letterSpacing = 1.sp
             )
         }
+        if (!canWipe) {
+            Text(
+                text = "Disabled in View mode",
+                color = Color.Gray,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            )
+        }
     }
 
     // First confirmation
-    if (showConfirmDialog) {
+    if (showConfirmDialog && canWipe) {
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
             title = {
@@ -84,6 +112,10 @@ fun EmergencyWipeSection() {
             confirmButton = {
                 Button(
                     onClick = {
+                        if (!AccessControlState.permissions.canTriggerLocalWipe) {
+                            showConfirmDialog = false
+                            return@Button
+                        }
                         showConfirmDialog = false
                         showFinalConfirmDialog = true
                     },
@@ -100,8 +132,8 @@ fun EmergencyWipeSection() {
         )
     }
 
-    // Final confirmation — must type to confirm
-    if (showFinalConfirmDialog) {
+    // Final confirmation
+    if (showFinalConfirmDialog && canWipe) {
         AlertDialog(
             onDismissRequest = { showFinalConfirmDialog = false },
             title = {
@@ -123,6 +155,10 @@ fun EmergencyWipeSection() {
             confirmButton = {
                 Button(
                     onClick = {
+                        if (!AccessControlState.permissions.canTriggerLocalWipe) {
+                            showFinalConfirmDialog = false
+                            return@Button
+                        }
                         showFinalConfirmDialog = false
                         scope.launch {
                             wipeManager.executeEmergencyWipe()

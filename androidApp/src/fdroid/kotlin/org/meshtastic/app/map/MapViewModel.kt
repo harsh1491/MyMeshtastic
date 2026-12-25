@@ -20,6 +20,7 @@ import org.meshtastic.feature.map.BaseMapViewModel
 import org.meshtastic.proto.LocalConfig
 import org.meshtastic.app.battlefield.BattlefieldViewModel
 import org.meshtastic.app.battlefield.UnitType
+import org.meshtastic.core.ui.util.AccessControlState
 
 @Suppress("LongParameterList")
 @KoinViewModel
@@ -85,6 +86,7 @@ class MapViewModel(
     val applicationId = buildConfigProvider.applicationId
 
     fun sendZone(zone: MapZone) {
+        if (!AccessControlState.permissions.canManageZones) return
         val colorChar = zone.color.name[0]
         val lat = "%.6f".format(zone.centerLat)
         val lon = "%.6f".format(zone.centerLon)
@@ -95,6 +97,7 @@ class MapViewModel(
     }
 
     fun sendZoneDelete(zone: MapZone) {
+        if (!AccessControlState.permissions.canManageZones) return
         val lat = "%.6f".format(zone.centerLat)
         val lon = "%.6f".format(zone.centerLon)
         val msg = "ZX:$lat,$lon"
@@ -235,6 +238,7 @@ class MapViewModel(
 
     // Add this INSIDE MapViewModel class (alongside your sendZone functions)
     fun sendDirectMessage(targetNodeId: String, text: String) {
+        if (!AccessControlState.permissions.canSendQuickDmAndInterrogate) return
         safeLaunch(context = ioDispatcher, tag = "sendDirectMessage") {
             // Convert the decimal string (e.g., "12345678") back to a number
             val num = targetNodeId.toLongOrNull()

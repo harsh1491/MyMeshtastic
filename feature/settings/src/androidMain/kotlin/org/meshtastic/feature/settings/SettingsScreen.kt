@@ -75,6 +75,9 @@ import org.meshtastic.feature.settings.util.LanguageUtils.languageMap
 import org.meshtastic.proto.DeviceProfile
 import java.text.SimpleDateFormat
 import java.util.Locale
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
+import androidx.compose.runtime.LaunchedEffect
 
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -87,6 +90,8 @@ fun SettingsScreen(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val permissions = LocalAccessPermissions.current
+    val canEditSettings = permissions.canEditSettings
 
     val excludedModulesUnlocked by settingsViewModel.excludedModulesUnlocked.collectAsStateWithLifecycle()
     val localConfig by settingsViewModel.localConfig.collectAsStateWithLifecycle()
@@ -133,7 +138,7 @@ fun SettingsScreen(
             }
         }
 
-    if (showEditDeviceProfileDialog) {
+    if (showEditDeviceProfileDialog && permissions.canSeeAllSettings && permissions.canEditSettings) {
         EditDeviceProfileDialog(
             title =
                 if (deviceProfile != null) {
@@ -169,15 +174,20 @@ fun SettingsScreen(
     }
 
     var showLanguagePickerDialog by rememberSaveable { mutableStateOf(false) }
-    if (showLanguagePickerDialog) {
+    if (showLanguagePickerDialog && canEditSettings) {
         LanguagePickerDialog(
+            readOnly = !permissions.canEditSettings,
             onDismiss = { showLanguagePickerDialog = false },
-            onSelect = { languageTag -> settingsViewModel.setLocale(languageTag) },
+            onSelect = { languageTag ->
+                if (AccessControlState.permissions.canEditSettings) {
+                    settingsViewModel.setLocale(languageTag)
+                }
+            },
         )
     }
 
     var showColorThemeDialog by rememberSaveable { mutableStateOf(false) }
-    if (showColorThemeDialog) {
+    if (showColorThemeDialog && canEditSettings) {
         TacticalOptionDialog(
             title = "Color Theme",
             options =
@@ -186,7 +196,9 @@ fun SettingsScreen(
                     "OLIVE" to "Tactical Olive",
                 ),
             selectedKey = currentColorKey,
+            readOnly = !permissions.canEditSettings,
             onSelect = { choice ->
+                if (!AccessControlState.permissions.canEditSettings) return@TacticalOptionDialog
                 selectedColorTheme = choice
                 stanThemePrefs.edit().putString("color_theme", choice).apply()
             },
@@ -195,7 +207,7 @@ fun SettingsScreen(
     }
 
     var showAppearanceModeDialog by rememberSaveable { mutableStateOf(false) }
-    if (showAppearanceModeDialog) {
+    if (showAppearanceModeDialog && canEditSettings) {
         TacticalOptionDialog(
             title = "Mode",
             options =
@@ -204,12 +216,23 @@ fun SettingsScreen(
                     "LIGHT" to "Light",
                 ),
             selectedKey = currentModeKey,
+            readOnly = !permissions.canEditSettings,
             onSelect = { choice ->
+                if (!AccessControlState.permissions.canEditSettings) return@TacticalOptionDialog
                 selectedAppearance = choice
                 stanThemePrefs.edit().putString("appearance_mode", choice).apply()
             },
             onDismiss = { showAppearanceModeDialog = false },
         )
+    }
+
+    LaunchedEffect(canEditSettings) {
+        if (!canEditSettings) {
+            showLanguagePickerDialog = false
+            showColorThemeDialog = false
+            showAppearanceModeDialog = false
+            showEditDeviceProfileDialog = false
+        }
     }
 
     Scaffold(
@@ -249,8 +272,11 @@ fun SettingsScreen(
                     supportingText = "Operation ID, Mission ID, Unit Role & Mission Recorder",
                     leadingIcon = null,
                     trailingIcon = null,
+                    enabled = permissions.canEditBattlefieldConfig,
                 ) {
-                    onNavigate(SettingsRoute.BattlefieldConfig)
+                    if (AccessControlState.permissions.canEditBattlefieldConfig) {
+                        onNavigate(SettingsRoute.BattlefieldConfig)
+                    }
                 }
             }
 
@@ -270,6 +296,7 @@ fun SettingsScreen(
                         navRoute?.let { onNavigate(it) }
                     },
                     onImport = {
+                        if (!permissions.canSeeAllSettings || !permissions.canEditSettings) return@RadioConfigItemList
                         viewModel.clearPacketResponse()
                         deviceProfile = null
                         val intent =
@@ -280,6 +307,7 @@ fun SettingsScreen(
                         importConfigLauncher.launch(intent)
                     },
                     onExport = {
+                        if (!permissions.canSeeAllSettings || !permissions.canEditSettings) return@RadioConfigItemList
                         viewModel.clearPacketResponse()
                         deviceProfile = null
                         showEditDeviceProfileDialog = true
@@ -289,17 +317,23 @@ fun SettingsScreen(
             }
 
             if (state.isLocal) {
-                PrivacySection(
-                    analyticsAvailable = state.analyticsAvailable,
-                    analyticsEnabled = viewModel.analyticsAllowedFlow.collectAsStateWithLifecycle(true).value,
-                    onToggleAnalytics = { viewModel.toggleAnalyticsAllowed() },
-                    provideLocation = settingsViewModel.provideLocation.collectAsStateWithLifecycle().value,
-                    onToggleLocation = { settingsViewModel.setProvideLocation(it) },
-                    homoglyphEnabled = viewModel.homoglyphEncodingEnabledFlow.collectAsStateWithLifecycle(false).value,
-                    onToggleHomoglyph = { viewModel.toggleHomoglyphCharactersEncodingEnabled() },
-                    startProvideLocation = { settingsViewModel.startProvidingLocation() },
-                    stopProvideLocation = { settingsViewModel.stopProvidingLocation() },
-                )
+                if (permissions.canSeeAllSettings) {
+                    PrivacySection(
+                        analyticsAvailable = state.analyticsAvailable,
+                        analyticsEnabled = viewModel.analyticsAllowedFlow.collectAsStateWithLifecycle(
+                            true
+                        ).value,
+                        onToggleAnalytics = { viewModel.toggleAnalyticsAllowed() },
+                        provideLocation = settingsViewModel.provideLocation.collectAsStateWithLifecycle().value,
+                        onToggleLocation = { settingsViewModel.setProvideLocation(it) },
+                        homoglyphEnabled = viewModel.homoglyphEncodingEnabledFlow.collectAsStateWithLifecycle(
+                            false
+                        ).value,
+                        onToggleHomoglyph = { viewModel.toggleHomoglyphCharactersEncodingEnabled() },
+                        startProvideLocation = { settingsViewModel.startProvidingLocation() },
+                        stopProvideLocation = { settingsViewModel.stopProvidingLocation() },
+                    )
+                }
 
                 // ── APPEARANCE — original position where AppearanceSection used to sit ──
                 ExpressiveSection(title = "Appearance") {
@@ -307,28 +341,37 @@ fun SettingsScreen(
                         text = "Color Theme",
                         supportingText = if (currentColorKey == "OLIVE") "Tactical Olive" else "Purple",
                         leadingIcon = null,
+                        enabled = canEditSettings,
                     ) {
-                        showColorThemeDialog = true
+                        if (AccessControlState.permissions.canEditSettings) {
+                            showColorThemeDialog = true
+                        }
                     }
                     HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
                     ListItem(
                         text = "Mode",
                         supportingText = if (currentModeKey == "LIGHT") "Light" else "Dark",
                         leadingIcon = null,
+                        enabled = canEditSettings,
                     ) {
-                        showAppearanceModeDialog = true
+                        if (AccessControlState.permissions.canEditSettings) {
+                            showAppearanceModeDialog = true
+                        }
                     }
                     HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
                     ListItem(
                         text = stringResource(Res.string.preferences_language),
                         leadingIcon = null,
+                        enabled = canEditSettings,
                     ) {
-                        showLanguagePickerDialog = true
+                        if (AccessControlState.permissions.canEditSettings) {
+                            showLanguagePickerDialog = true
+                        }
                     }
                 }
 
                 // ── HIDDEN IN STAN: WiFi provisioning for mPWRD-OS ──
-                if (IS_STAN_CONFIG) {
+                if (IS_STAN_CONFIG && permissions.canSeeAllSettings) {
                     ExpressiveSection(title = stringResource(Res.string.wifi_devices)) {
                         ListItem(
                             text = stringResource(Res.string.wifi_devices),
@@ -338,18 +381,19 @@ fun SettingsScreen(
                         }
                     }
                 }
-
-                ExpressiveSection(title = stringResource(Res.string.filter_settings)) {
-                    ListItem(
-                        text = stringResource(Res.string.filter_settings),
-                        leadingIcon = MeshtasticIcons.FilterList,
-                    ) {
-                        onNavigate(SettingsRoute.FilterSettings)
+                if (permissions.canSeeAllSettings) {
+                    ExpressiveSection(title = stringResource(Res.string.filter_settings)) {
+                        ListItem(
+                            text = stringResource(Res.string.filter_settings),
+                            leadingIcon = MeshtasticIcons.FilterList,
+                        ) {
+                            onNavigate(SettingsRoute.FilterSettings)
+                        }
                     }
                 }
 
                 // ── HIDDEN IN STAN: Device DB cache limit, Export rangetest packets, Export all packets ──
-                if (IS_STAN_CONFIG) {
+                if (IS_STAN_CONFIG && permissions.canSeeAllSettings) {
                     PersistenceSection(
                         cacheLimit = settingsViewModel.dbCacheLimit.collectAsStateWithLifecycle().value,
                         onSetCacheLimit = { settingsViewModel.setDbCacheLimit(it) },
@@ -361,14 +405,22 @@ fun SettingsScreen(
                 AppInfoSection(
                     appVersionName = settingsViewModel.appVersionName,
                     excludedModulesUnlocked = excludedModulesUnlocked,
-                    onUnlockExcludedModules = { settingsViewModel.unlockExcludedModules() },
-                    onShowAppIntro = { settingsViewModel.showAppIntro() },
+                    onUnlockExcludedModules = {
+                        if (permissions.canSeeAllSettings && permissions.canEditSettings) {
+                            settingsViewModel.unlockExcludedModules()
+                        }
+                    },
+                    onShowAppIntro = {
+                        if (permissions.canEditSettings) {
+                            settingsViewModel.showAppIntro()
+                        }
+                    },
                     onNavigateToAbout = { onNavigate(SettingsRoute.About) },
                 )
             }
 
             // ── HIDDEN IN STAN: Drone Detection Alarm Audio ──
-            if (IS_STAN_CONFIG) {
+            if (IS_STAN_CONFIG && permissions.canSeeAllSettings) {
                 val sharedPrefs = remember { context.getSharedPreferences("battlefield_alerts", Context.MODE_PRIVATE) }
                 var alarmSoundOn by remember { mutableStateOf(sharedPrefs.getBoolean("drone_alarm_sound", true)) }
 
@@ -403,7 +455,9 @@ fun SettingsScreen(
                             .getSharedPreferences("stan_auth", Context.MODE_PRIVATE)
                             .edit()
                             .putBoolean("is_logged_in", false)
+                            .remove("access_role")
                             .apply()
+                        AccessControlState.resetToViewOnly()
                     },
                     shape = RoundedCornerShape(3.dp),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
@@ -438,6 +492,7 @@ private fun TacticalOptionDialog(
     title: String,
     options: List<Pair<String, String>>,
     selectedKey: String,
+    readOnly: Boolean = false,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -447,13 +502,21 @@ private fun TacticalOptionDialog(
         onDismiss = onDismiss,
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (readOnly) {
+                    Text(
+                        text = "Read-only in View mode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    )
+                }
                 options.forEach { (key, label) ->
                     val isSelected = key == selectedKey
                     Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .clickable(enabled = !readOnly) {
                                     onSelect(key)
                                     onDismiss()
                                 }
@@ -484,17 +547,31 @@ private fun TacticalOptionDialog(
 }
 
 @Composable
-private fun LanguagePickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
+private fun LanguagePickerDialog(
+    readOnly: Boolean = false,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
     MeshtasticDialog(
         title = stringResource(Res.string.preferences_language),
         onDismiss = onDismiss,
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (readOnly) {
+                    Text(
+                        text = "Read-only in View mode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    )
+                }
                 languageMap().forEach { (languageTag, languageName) ->
                     ListItem(text = languageName, trailingIcon = null) {
-                        LanguageUtils.setAppLocale(languageTag)
-                        onSelect(languageTag)
-                        onDismiss()
+                        if (!readOnly && AccessControlState.permissions.canEditSettings) {
+                            LanguageUtils.setAppLocale(languageTag)
+                            onSelect(languageTag)
+                            onDismiss()
+                        }
                     }
                 }
             }

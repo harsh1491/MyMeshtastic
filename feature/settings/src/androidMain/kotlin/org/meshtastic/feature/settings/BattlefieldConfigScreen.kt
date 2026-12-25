@@ -50,6 +50,9 @@ import org.koin.compose.koinInject
 import org.meshtastic.core.prefs.BattlefieldPrefs
 import org.meshtastic.core.ui.component.MainAppBar
 
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
+
 private data class UnitInfo(val code: String, val displayName: String, val drawableName: String)
 
 private val unitTypes = listOf(
@@ -72,6 +75,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
     var draftUnitTypeCode by rememberSaveable(currentUnitTypeCode) { mutableStateOf(currentUnitTypeCode) }
 
     val focusManager = LocalFocusManager.current
+    val canEdit = LocalAccessPermissions.current.canEditBattlefieldConfig
 
     Scaffold(
         topBar = {
@@ -105,6 +109,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 
             OutlinedTextField(
                 value = draftOperationId,
+                readOnly = !canEdit,
                 onValueChange = { draftOperationId = it },
                 label = { Text("Operation ID", color = colorScheme.onSurfaceVariant) },
                 singleLine = true,
@@ -123,6 +128,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 
             OutlinedTextField(
                 value = draftMissionId,
+                readOnly = !canEdit,
                 onValueChange = { draftMissionId = it },
                 label = { Text("Mission ID", color = colorScheme.onSurfaceVariant) },
                 singleLine = true,
@@ -158,6 +164,7 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
                     UnitCard(
                         unit = unit,
                         isSelected = draftUnitTypeCode == unit.code,
+                        enabled = canEdit,
                         onClick = { draftUnitTypeCode = unit.code },
                     )
                 }
@@ -165,23 +172,32 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    prefs.setOperationId(draftOperationId)
-                    prefs.setMissionId(draftMissionId)
-                    prefs.setUnitTypeCode(draftUnitTypeCode)
-                    onNavigateUp()
-                },
-                shape = RoundedCornerShape(3.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
-            ) {
+            if (canEdit) {
+                Button(
+                    onClick = {
+                        if (!AccessControlState.permissions.canEditBattlefieldConfig) return@Button
+                        focusManager.clearFocus()
+                        prefs.setOperationId(draftOperationId)
+                        prefs.setMissionId(draftMissionId)
+                        prefs.setUnitTypeCode(draftUnitTypeCode)
+                        onNavigateUp()
+                    },
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
+                ) {
+                    Text(
+                        text = "SAVE",
+                        color = colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp,
+                    )
+                }
+            } else {
                 Text(
-                    text = "SAVE",
-                    color = colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
+                    text = "Read-only in View mode",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
                 )
             }
         }
@@ -189,7 +205,12 @@ fun BattlefieldConfigScreen(onNavigateUp: () -> Unit) {
 }
 
 @Composable
-private fun UnitCard(unit: UnitInfo, isSelected: Boolean, onClick: () -> Unit) {
+private fun UnitCard(
+    unit: UnitInfo,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val bitmap = remember(unit.drawableName) {
@@ -220,7 +241,7 @@ private fun UnitCard(unit: UnitInfo, isSelected: Boolean, onClick: () -> Unit) {
                 ),
                 shape = RoundedCornerShape(4.dp),
             )
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(8.dp),
     ) {
         if (bitmap != null) {

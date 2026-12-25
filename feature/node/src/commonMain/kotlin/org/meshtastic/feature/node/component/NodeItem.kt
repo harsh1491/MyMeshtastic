@@ -101,6 +101,8 @@ import org.meshtastic.core.ui.icon.ChannelUtilization
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Notes
 import org.meshtastic.proto.Config
+import org.meshtastic.core.ui.util.AccessControlState
+import org.meshtastic.core.ui.util.LocalAccessPermissions
 
 private const val GRID_COLUMNS = 3
 
@@ -119,6 +121,7 @@ fun NodeItem(
     isActive: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val canInteract = LocalAccessPermissions.current.canInteractWithNodes
     val originalLongName = thatNode.user.long_name.ifEmpty { stringResource(Res.string.unknown_username) }
     val isMuted = remember(thatNode) { thatNode.isMuted }
     val isIgnored = thatNode.isIgnored
@@ -177,7 +180,24 @@ fun NodeItem(
                 Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    .combinedClickable(
+                        enabled = canInteract,
+                        onClick = {
+                            if (AccessControlState.permissions.canInteractWithNodes) {
+                                onClick()
+                            }
+                        },
+                        onLongClick =
+                            if (canInteract && onLongClick != null) {
+                                {
+                                    if (AccessControlState.permissions.canInteractWithNodes) {
+                                        onLongClick()
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                    )
                     .drawBehind {
                         drawRect(
                             color = accentBarColor,
